@@ -34,6 +34,8 @@ Set-Location ..
 
 Open `http://127.0.0.1:8000`. For frontend hot reload, run `npm.cmd run dev` in `frontend`; `/api` is proxied to FastAPI.
 
+For normal Windows use, double-click `Start Local RAG.cmd` in the project folder. It starts the local server and opens the browser automatically.
+
 ## Configuration
 
 All settings use the `RAG_` prefix; see `.env.example`. The application rejects non-loopback application and Ollama addresses. Defaults are:
