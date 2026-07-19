@@ -36,6 +36,8 @@ Open `http://127.0.0.1:8000`. For frontend hot reload, run `npm.cmd run dev` in 
 
 For normal Windows use, double-click `Start Local RAG.cmd` in the project folder. It starts the local server and opens the browser automatically.
 
+To run only the API server, double-click `Start Backend.cmd`. The backend starts even when Ollama is unavailable, and reports model readiness through `/api/health`.
+
 ## Configuration
 
 All settings use the `RAG_` prefix; see `.env.example`. The application rejects non-loopback application and Ollama addresses. Defaults are:

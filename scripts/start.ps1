@@ -14,24 +14,25 @@ if (-not (Test-Path -LiteralPath $Python)) {
 }
 
 $Ollama = Get-Command ollama.exe -ErrorAction SilentlyContinue
-if (-not $Ollama) {
-    throw "Ollama is not installed or not on PATH."
-}
-
-$Models = & $Ollama.Source list
-if ($LASTEXITCODE -ne 0) {
-    throw "Ollama is not running. Start the local Ollama service first."
-}
-
 $ResolvedConfigJson = & $Python -m backend.app.cli config
 if ($LASTEXITCODE -ne 0) {
     throw "Application configuration could not be loaded. Check the .env file."
 }
 $ResolvedConfig = $ResolvedConfigJson | ConvertFrom-Json
 $RequiredModels = @($ResolvedConfig.llm_model, $ResolvedConfig.embedding_model)
-foreach ($Model in $RequiredModels) {
-    if ($Models -notmatch [regex]::Escape($Model)) {
-        throw "Required local model '$Model' is missing. Import it before starting offline."
+
+if (-not $Ollama) {
+    Write-Warning "Ollama is not installed or not on PATH. The backend will start, but indexing and chat will remain unavailable."
+} else {
+    $Models = & $Ollama.Source list
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Ollama is not responding. The backend will start; start Ollama before uploading or asking questions."
+    } else {
+        foreach ($Model in $RequiredModels) {
+            if ($Models -notmatch [regex]::Escape($Model)) {
+                Write-Warning "Configured model '$Model' was not found by Ollama. The backend will still start."
+            }
+        }
     }
 }
 
