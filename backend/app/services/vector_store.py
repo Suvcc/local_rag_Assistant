@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from qdrant_client import QdrantClient
+from qdrant_client.http import models as qmodels
+
+from backend.app.config import Settings
+
+
+@dataclass(frozen=True)
+class VectorChunk:
+    document_id: str
+    document_name: str
+    knowledge_base_id: str
+    file_hash: str
+    page_number: int
+    chunk_index: int
+    text: str
+    vector: list[float]
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    source_id: str
+    score: float
+    document_id: str
+    document_name: str
+    page_number: int
+    text: str
+
+
+class VectorStore:
+    collection_name = "document_chunks"
+
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.client = QdrantClient(path=str(settings.vector_path))
+        self._lock = asyncio.Lock()
+
+    async def close(self) -> None:
+        await asyncio.to_thread(self.client.close)
+
+    async def collection_exists(self) -> bool:
+        return await asyncio.to_thread(self.client.collection_exists, self.collection_name)
+
+    async def ensure_collection(self, dimension: int) -> None:
+        async with self._lock:
+            exists = await self.collection_exists()
+            if not exists:
+                await asyncio.to_thread(
+                    self.client.create_collection,
+                    collection_name=self.collection_name,
+                    vectors_config=qmodels.VectorParams(
+                        size=dimension,
+                        distance=qmodels.Distance.COSINE,
+                    ),
+                )
+
+    async def reset_collection(self, dimension: int | None = None) -> None:
+        async with self._lock:
+            if await self.collection_exists():
+                await asyncio.to_thread(self.client.delete_collection, self.collection_name)
+            if dimension:
+                await asyncio.to_thread(
+                    self.client.create_collection,
+                    collection_name=self.collection_name,
+                    vectors_config=qmodels.VectorParams(
+                        size=dimension,
+                        distance=qmodels.Distance.COSINE,
+                    ),
+                )
+
+    @staticmethod
+    def _point_id(chunk: VectorChunk) -> str:
+        return str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"{chunk.document_id}:{chunk.page_number}:{chunk.chunk_index}",
+            )
+        )
+
+    async def upsert(self, chunks: list[VectorChunk]) -> None:
+        if not chunks:
+            return
+        points = [
+            qmodels.PointStruct(
+                id=self._point_id(chunk),
+                vector=chunk.vector,
+                payload={
+                    "knowledge_base_id": chunk.knowledge_base_id,
+                    "document_id": chunk.document_id,
+                    "document_name": chunk.document_name,
+                    "file_hash": chunk.file_hash,
+                    "page_number": chunk.page_number,
+                    "chunk_index": chunk.chunk_index,
+                    "text": chunk.text,
+                },
+            )
+            for chunk in chunks
+        ]
+        async with self._lock:
+            await asyncio.to_thread(
+                self.client.upsert,
+                collection_name=self.collection_name,
+                points=points,
+                wait=True,
+            )
+
+    async def _delete_by_filter(self, key: str, value: str) -> None:
+        if not await self.collection_exists():
+            return
+        selector = qmodels.FilterSelector(
+            filter=qmodels.Filter(
+                must=[
+                    qmodels.FieldCondition(
+                        key=key,
+                        match=qmodels.MatchValue(value=value),
+                    )
+                ]
+            )
+        )
+        async with self._lock:
+            await asyncio.to_thread(
+                self.client.delete,
+                collection_name=self.collection_name,
+                points_selector=selector,
+                wait=True,
+            )
+
+    async def delete_document(self, document_id: str) -> None:
+        await self._delete_by_filter("document_id", document_id)
+
+    async def delete_knowledge_base(self, knowledge_base_id: str) -> None:
+        await self._delete_by_filter("knowledge_base_id", knowledge_base_id)
+
+    async def search(
+        self,
+        knowledge_base_id: str,
+        vector: list[float],
+        limit: int,
+        score_threshold: float,
+    ) -> list[SearchResult]:
+        if not await self.collection_exists():
+            return []
+        query_filter = qmodels.Filter(
+            must=[
+                qmodels.FieldCondition(
+                    key="knowledge_base_id",
+                    match=qmodels.MatchValue(value=knowledge_base_id),
+                )
+            ]
+        )
+        response = await asyncio.to_thread(
+            self.client.query_points,
+            collection_name=self.collection_name,
+            query=vector,
+            query_filter=query_filter,
+            limit=limit,
+            score_threshold=score_threshold,
+            with_payload=True,
+        )
+        results: list[SearchResult] = []
+        for index, point in enumerate(response.points, start=1):
+            payload: dict[str, Any] = point.payload or {}
+            results.append(
+                SearchResult(
+                    source_id=f"S{index}",
+                    score=float(point.score),
+                    document_id=str(payload.get("document_id", "")),
+                    document_name=str(payload.get("document_name", "Unknown document")),
+                    page_number=int(payload.get("page_number", 0)),
+                    text=str(payload.get("text", "")),
+                )
+            )
+        return results
+
