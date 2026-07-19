@@ -7,7 +7,8 @@ A fully local, single-user PDF knowledge assistant for Windows 11. It organizes 
 - FastAPI and SQLite for the local API and metadata.
 - Persistent Qdrant local mode for cosine vector search.
 - PyMuPDF for text-only PDF extraction; OCR is intentionally excluded.
-- Native Ollama for one configurable generator and one configurable embedding model.
+- Local Ollama for one configurable generator and one configurable embedding model. Generation uses
+  Ollama's local OpenAI-compatible endpoint with schema-constrained output.
 - React, TypeScript, Vite, and a locally bundled PDF.js worker for the UI.
 - One loopback origin in production; no authentication and no LAN binding.
 
@@ -72,8 +73,20 @@ The generated PDFs and 30 cases are documented in `eval/README.md`. Upload the t
 rag-assistant evaluate --dataset eval/questions.jsonl --knowledge-base Evaluation
 ```
 
-## Offline operation
+For the three uploaded book PDFs, use the one-command evaluator instead. It evaluates all 30 book questions and writes a timestamped Markdown report under `eval/reports/`:
 
+```powershell
+.\.venv\Scripts\rag-assistant.exe evaluate-books
+```
+
+For generator debugging, add `--debug`. This writes a JSONL trace next to the Markdown report with retrieved source chunks, raw model attempts, and validation failures:
+
+```powershell
+.\.venv\Scripts\rag-assistant.exe evaluate-books --debug
+```
+Use `--report path\to\report.md` to choose the report location, or `--knowledge-base "My Books"` when the knowledge base has a different name.
+
+## Offline operation
 On a connected preparation computer, obtain the standalone Windows Ollama package, pull both model tags, and run `scripts/prepare-offline.ps1` with Python 3.12 plus the Ollama package/model-store paths. Transfer the resulting `offline-bundle` through an approved medium. The offline installer uses only the bundled wheelhouse; the frontend is already compiled, and production performs no cloud calls.
 
 `scripts/start.ps1` validates Ollama and both model tags, forces a `127.0.0.1` bind, optionally opens the browser, and starts the application.

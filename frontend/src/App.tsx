@@ -1,5 +1,6 @@
 import {
   type Dispatch,
+  type DragEvent,
   FormEvent,
   lazy,
   Suspense,
@@ -52,6 +53,7 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
   const [showCreate, setShowCreate] = useState(false)
   const [question, setQuestion] = useState('')
   const [uiError, setUiError] = useState<string | null>(null)
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
 
@@ -158,6 +160,20 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
     },
   })
 
+  function uploadFiles(files: File[]) {
+    if (!files.length || upload.isPending) return
+    const pdfs = files.filter((file) => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))
+    if (pdfs.length !== files.length) setUiError('Only PDF files can be uploaded.')
+    if (!pdfs.length) return
+    upload.mutate(pdfs)
+  }
+
+  function handleFileDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault()
+    setIsDraggingFiles(false)
+    uploadFiles(Array.from(event.dataTransfer.files))
+  }
+
   function submitQuestion(event: FormEvent) {
     event.preventDefault()
     const text = question.trim()
@@ -229,17 +245,22 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
               </div>
             </header>
 
-            <section className="document-strip">
+            <section
+              className={`document-strip upload-dropzone ${isDraggingFiles ? 'dragging' : ''}`}
+              data-testid="pdf-dropzone"
+              onDragEnter={(event) => { event.preventDefault(); setIsDraggingFiles(true) }}
+              onDragOver={(event) => event.preventDefault()}
+              onDragLeave={(event) => { if (event.currentTarget === event.target) setIsDraggingFiles(false) }}
+              onDrop={handleFileDrop}
+            >
               <div className="document-summary">
                 <div><strong>{readyDocuments.length}</strong><span>Ready documents</span></div>
                 <div><strong>{documents.reduce((sum, doc) => sum + doc.page_count, 0)}</strong><span>Total pages</span></div>
               </div>
+              <div className="drop-copy" aria-hidden="true"><strong>Drop PDFs here</strong><span>Multiple files supported</span></div>
               <label className={`upload-button ${upload.isPending ? 'disabled' : ''}`}>
-                <input ref={fileInput} type="file" accept="application/pdf,.pdf" multiple disabled={upload.isPending} onChange={(event) => {
-                  const files = Array.from(event.target.files ?? [])
-                  if (files.length) upload.mutate(files)
-                }} />
-                {upload.isPending ? 'Uploading…' : 'Upload PDFs'}
+                <input ref={fileInput} type="file" accept="application/pdf,.pdf" multiple disabled={upload.isPending} onChange={(event) => uploadFiles(Array.from(event.target.files ?? []))} />
+                {upload.isPending ? 'Uploading…' : 'Choose PDFs'}
               </label>
             </section>
 

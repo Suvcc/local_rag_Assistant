@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import httpx
+from openai import APIStatusError, AsyncOpenAI
 
 from backend.app.config import Settings
 from backend.app.errors import AppError
@@ -17,8 +18,16 @@ class OllamaClient:
             timeout=httpx.Timeout(120.0, connect=5.0),
             trust_env=False,
         )
+        self._openai = AsyncOpenAI(
+            base_url=f"{settings.ollama_base_url}/v1/",
+            # The SDK requires a key, but the local Ollama server ignores it.
+            api_key="ollama",
+            timeout=httpx.Timeout(120.0, connect=5.0),
+            http_client=httpx.AsyncClient(trust_env=False),
+        )
 
     async def close(self) -> None:
+        await self._openai.close()
         await self._client.aclose()
 
     async def list_models(self) -> list[dict[str, Any]]:
@@ -83,30 +92,37 @@ class OllamaClient:
         output_schema: dict[str, Any] | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
+        response_metadata: dict[str, Any] | None = None,
     ) -> str:
-        payload: dict[str, Any] = {
+        request: dict[str, Any] = {
             "model": model or self.settings.llm_model,
             "messages": messages,
-            "stream": False,
-            "think": False,
-            "options": {
-                "num_ctx": self.settings.context_size,
-                "temperature": self.settings.generation_temperature,
-                "num_predict": max_tokens or self.settings.generation_max_tokens,
+            "temperature": self.settings.generation_temperature,
+            "max_tokens": max_tokens or self.settings.generation_max_tokens,
+            "extra_body": {
+                "options": {"num_ctx": self.settings.context_size},
+                "think": False,
             },
         }
         if output_schema is not None:
-            payload["format"] = output_schema
+            request["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "rag_answer",
+                    "schema": output_schema,
+                },
+            }
         try:
-            response = await self._client.post("/api/chat", json=payload)
-            if response.status_code in {400, 404}:
-                raise AppError(503, "model_missing", "The configured generator model is not installed")
-            response.raise_for_status()
-            content = response.json().get("message", {}).get("content")
+            response = await self._openai.chat.completions.create(**request)
+            if response_metadata is not None:
+                response_metadata["finish_reason"] = (
+                    response.choices[0].finish_reason if response.choices else None
+                )
+            content = response.choices[0].message.content if response.choices else None
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("Ollama returned an empty chat response")
             return content.strip()
         except AppError:
             raise
-        except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+        except (httpx.HTTPError, APIStatusError, ValueError, json.JSONDecodeError) as exc:
             raise AppError(503, "generation_failed", "Local answer generation failed") from exc

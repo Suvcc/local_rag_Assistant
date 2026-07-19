@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 
 import uvicorn
@@ -10,7 +11,7 @@ from sqlalchemy import delete, select, update
 
 from backend.app.config import Settings
 from backend.app.database import Database
-from backend.app.evaluation import evaluate
+from backend.app.evaluation import evaluate, write_evaluation_debug, write_evaluation_report
 from backend.app.models import Document, DocumentStatus, IndexMetadata
 from backend.app.services.indexing import IndexCoordinator
 from backend.app.services.ingestion import IngestionManager
@@ -55,6 +56,12 @@ async def reindex(settings: Settings) -> None:
         database.close()
 
 
+def debug_path_for(report_path: Path | None) -> Path:
+    if report_path is not None:
+        return report_path.with_suffix(".debug.jsonl")
+    return Path("eval/reports") / f"evaluation-debug-{datetime.now():%Y%m%d-%H%M%S}.jsonl"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="rag-assistant")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -66,6 +73,22 @@ def main() -> None:
     evaluate_parser = subparsers.add_parser("evaluate", help="Run retrieval and citation evaluation")
     evaluate_parser.add_argument("--dataset", type=Path, default=Path("eval/questions.jsonl"))
     evaluate_parser.add_argument("--knowledge-base", required=True)
+    evaluate_parser.add_argument("--report", type=Path, help="Write a Markdown report to this path")
+    evaluate_parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Write per-case retrieval and raw model traces as JSONL",
+    )
+    book_evaluation_parser = subparsers.add_parser(
+        "evaluate-books", help="Evaluate the three book fixtures and write a Markdown report"
+    )
+    book_evaluation_parser.add_argument("--knowledge-base", default="Evaluation")
+    book_evaluation_parser.add_argument("--report", type=Path)
+    book_evaluation_parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Write per-case retrieval and raw model traces as JSONL",
+    )
     args = parser.parse_args()
     settings = Settings()
 
@@ -83,7 +106,51 @@ def main() -> None:
         payload = settings.model_dump(mode="json")
         print(json.dumps(payload, indent=2))
     elif args.command == "evaluate":
-        result = asyncio.run(evaluate(settings, args.dataset, args.knowledge_base))
+        debug_rows: list[dict] | None = [] if args.debug else None
+        result = asyncio.run(
+            evaluate(
+                settings,
+                args.dataset,
+                args.knowledge_base,
+                debug_rows=debug_rows,
+            )
+        )
+        if args.report:
+            report_path = write_evaluation_report(
+                result,
+                dataset_path=args.dataset,
+                knowledge_base=args.knowledge_base,
+                report_path=args.report,
+            )
+            result["report_path"] = str(report_path)
+        if debug_rows is not None:
+            debug_path = write_evaluation_debug(debug_rows, debug_path_for(args.report))
+            result["debug_path"] = str(debug_path)
+        print(json.dumps(result, indent=2))
+    elif args.command == "evaluate-books":
+        dataset_path = Path("eval/book_questions.jsonl")
+        report_path = args.report or Path("eval/reports") / (
+            f"book-evaluation-{datetime.now():%Y%m%d-%H%M%S}.md"
+        )
+        debug_rows = [] if args.debug else None
+        result = asyncio.run(
+            evaluate(
+                settings,
+                dataset_path,
+                args.knowledge_base,
+                debug_rows=debug_rows,
+            )
+        )
+        write_evaluation_report(
+            result,
+            dataset_path=dataset_path,
+            knowledge_base=args.knowledge_base,
+            report_path=report_path,
+        )
+        result["report_path"] = str(report_path)
+        if debug_rows is not None:
+            debug_path = write_evaluation_debug(debug_rows, debug_path_for(report_path))
+            result["debug_path"] = str(debug_path)
         print(json.dumps(result, indent=2))
 
 

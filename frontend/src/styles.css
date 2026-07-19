@@ -63,7 +63,12 @@ button:disabled { cursor: default; opacity: .52; }
 .top-actions button, .page-controls button, .zoom-controls button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: #3b4841; background: white; font-size: 12px; font-weight: 600; }
 .top-actions button:hover, .page-controls button:hover:not(:disabled), .zoom-controls button:hover { background: var(--soft); }
 .top-actions .danger-subtle { color: var(--danger); }
-.document-strip { display: flex; align-items: center; justify-content: space-between; padding: 18px 38px; border-bottom: 1px solid var(--line); background: white; }
+.document-strip { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 38px; border-bottom: 1px solid var(--line); background: white; }
+.upload-dropzone { position: relative; border: 2px dashed transparent; transition: background .16s ease, border-color .16s ease; }
+.upload-dropzone.dragging { border-color: #73ad8b; background: #f0f8f3; }
+.drop-copy { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; text-align: center; }
+.drop-copy strong { color: #415047; font-size: 12px; }
+.drop-copy span { font-size: 10px; }
 .document-summary { display: flex; gap: 34px; }
 .document-summary div { display: flex; align-items: baseline; gap: 8px; }
 .document-summary strong { color: var(--green); font-size: 20px; }
@@ -156,6 +161,7 @@ button:disabled { cursor: default; opacity: .52; }
   .topbar { align-items: flex-start; gap: 16px; padding: 20px; }
   .top-actions { flex-direction: column; }
   .document-strip { padding: 14px 20px; }
+  .drop-copy { display: none; }
   .document-summary { gap: 12px; flex-direction: column; }
   .documents-panel { margin: 12px 20px 0; }
   .conversation { width: calc(100% - 34px); }

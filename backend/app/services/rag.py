@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import func, select
 
 from backend.app.config import Settings
@@ -21,31 +21,30 @@ class GeneratedBlock(BaseModel):
     source_ids: list[str] = Field(default_factory=list)
 
 
-class GeneratedAnswer(BaseModel):
-    mode: str
-    grounded_blocks: list[GeneratedBlock] = Field(default_factory=list)
-    general_knowledge: str | None = None
+class GroundedAnswer(BaseModel):
+    mode: Literal["grounded"]
+    grounded_blocks: list[GeneratedBlock] = Field(min_length=1)
+    general_knowledge: None = None
 
 
-ANSWER_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "mode": {"type": "string", "enum": ["grounded", "mixed", "general"]},
-        "grounded_blocks": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string"},
-                    "source_ids": {"type": "array", "items": {"type": "string"}},
-                },
-                "required": ["text", "source_ids"],
-            },
-        },
-        "general_knowledge": {"type": ["string", "null"]},
-    },
-    "required": ["mode", "grounded_blocks", "general_knowledge"],
-}
+class MixedAnswer(BaseModel):
+    mode: Literal["mixed"]
+    grounded_blocks: list[GeneratedBlock] = Field(min_length=1)
+    general_knowledge: str = Field(min_length=1)
+
+
+class GeneralAnswer(BaseModel):
+    mode: Literal["general"]
+    grounded_blocks: list[GeneratedBlock] = Field(default_factory=list, max_length=0)
+    general_knowledge: str = Field(min_length=1)
+
+
+GeneratedAnswer = Annotated[
+    GroundedAnswer | MixedAnswer | GeneralAnswer,
+    Field(discriminator="mode"),
+]
+GENERATED_ANSWER_ADAPTER = TypeAdapter(GeneratedAnswer)
+ANSWER_SCHEMA: dict[str, Any] = GENERATED_ANSWER_ADAPTER.json_schema()
 
 
 class RagService:
@@ -63,7 +62,12 @@ class RagService:
         self.vectors = vectors
         self.coordinator = coordinator
 
-    async def answer(self, query: ChatQuery) -> ChatResponse:
+    async def answer(
+        self,
+        query: ChatQuery,
+        *,
+        debug: dict[str, Any] | None = None,
+    ) -> ChatResponse:
         with self.database.session_factory() as session:
             kb = session.get(KnowledgeBase, query.knowledge_base_id)
             if kb is None:
@@ -90,7 +94,21 @@ class RagService:
             self.settings.retrieval_limit,
             self.settings.relevance_threshold,
         )
-        generated = await self._generate(query.question, query.history, sources)
+        if debug is not None:
+            debug.update(
+                standalone_query=standalone_query,
+                retrieved_sources=[
+                    {
+                        "source_id": source.source_id,
+                        "score": source.score,
+                        "document_name": source.document_name,
+                        "page_number": source.page_number,
+                        "text": source.text,
+                    }
+                    for source in sources
+                ],
+            )
+        generated = await self._generate(query.question, query.history, sources, debug=debug)
         return self._resolve(generated, standalone_query, sources)
 
     async def _standalone_query(self, query: ChatQuery) -> str:
@@ -114,6 +132,8 @@ class RagService:
         question: str,
         history,
         sources: list[SearchResult],
+        *,
+        debug: dict[str, Any] | None = None,
     ) -> GeneratedAnswer:
         source_text = "\n\n".join(
             (
@@ -131,29 +151,54 @@ class RagService:
             "block with one or more provided source IDs. Never cite an ID that was not provided. If "
             "the sources are insufficient or only partly sufficient, put all unsupported helpful "
             "information in general_knowledge and use mode general or mixed. Do not mix unsupported "
-            "facts into grounded_blocks. Return JSON matching the supplied schema."
+            "facts into grounded_blocks. Return JSON matching this schema:\n"
+            f"{json.dumps(ANSWER_SCHEMA, ensure_ascii=False)}"
         )
         user = (
             f"Conversation context:\n{history_text}\n\nQuestion:\n{question}\n\n"
             f"Retrieved sources:\n{source_text}"
         )
         last_error: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(3):
             messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
             if attempt:
                 messages.append(
                     {
                         "role": "user",
-                        "content": "The prior result was invalid. Return only valid schema-compliant JSON.",
+                        "content": (
+                            "The prior result was invalid or incomplete. Return only one compact JSON object "
+                            "that follows the schema. Use at most one grounded block, a single sentence of "
+                            "12 words or fewer, and one provided source ID. Do not add any explanation."
+                        ),
                     }
                 )
-            raw = await self.ollama.chat(messages, output_schema=ANSWER_SCHEMA)
+            max_tokens = self.settings.generation_max_tokens
+            attempt_debug: dict[str, Any] | None = None
+            if debug is not None:
+                attempt_debug = {
+                    "attempt": attempt + 1,
+                    "max_tokens": max_tokens,
+                }
+                debug.setdefault("generation_attempts", []).append(attempt_debug)
+            chat_options: dict[str, Any] = {
+                "output_schema": ANSWER_SCHEMA,
+                "max_tokens": max_tokens,
+            }
+            if attempt_debug is not None:
+                chat_options["response_metadata"] = attempt_debug
+            raw = await self.ollama.chat(messages, **chat_options)
+            if attempt_debug is not None:
+                attempt_debug["raw_output"] = raw
             try:
-                generated = GeneratedAnswer.model_validate(json.loads(raw))
+                generated = GENERATED_ANSWER_ADAPTER.validate_json(raw)
                 self._validate_generated(generated, sources)
+                if attempt_debug is not None:
+                    attempt_debug["validation_error"] = None
                 return generated
             except (json.JSONDecodeError, ValidationError, ValueError) as exc:
                 last_error = exc
+                if attempt_debug is not None:
+                    attempt_debug["validation_error"] = str(exc)
         raise AppError(
             502,
             "invalid_model_response",
@@ -202,4 +247,3 @@ class RagService:
             grounded_blocks=blocks,
             general_knowledge=generated.general_knowledge,
         )
-
