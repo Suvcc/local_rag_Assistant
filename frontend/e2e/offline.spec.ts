@@ -15,6 +15,11 @@ test('upload, query, citation viewer, chat memory, and deletion work locally', a
     timeout: 15_000,
   })
 
+  await page.getByRole('link', { name: 'Visualize embeddings' }).click()
+  await expect(page.getByRole('heading', { name: 'Semantic neighborhood map' })).toBeVisible()
+  await expect(page.locator('.embedding-point').first()).toBeVisible()
+  await page.getByRole('link', { name: '← Back to chat' }).click()
+
   await page.getByPlaceholder(`Ask a question about ${knowledgeBase}…`).fill(
     'What is the protective grounding resistance target?',
   )

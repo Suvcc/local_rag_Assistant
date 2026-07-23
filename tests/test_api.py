@@ -41,6 +41,19 @@ def test_upload_query_citation_and_delete(settings, pdf_bytes) -> None:
         document = wait_for_ready(client, kb["id"])
         assert document["status"] == "ready", document.get("error_message")
 
+        visualization = client.get(
+            f"/api/knowledge-bases/{kb['id']}/embedding-visualization"
+        )
+        assert visualization.status_code == 200, visualization.text
+        visualization_data = visualization.json()
+        assert visualization_data["projection"] == "linear"
+        assert visualization_data["displayed_points"] == 2
+        assert visualization_data["total_points"] == 2
+        assert {point["page_number"] for point in visualization_data["points"]} == {1, 2}
+        assert {
+            point["document_name"] for point in visualization_data["points"]
+        } == {"safety.pdf"}
+
         answer = client.post(
             "/api/chat/query",
             json={"knowledge_base_id": kb["id"], "question": "What is the grounding target?", "history": []},

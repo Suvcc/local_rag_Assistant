@@ -1,5 +1,6 @@
 import type {
   ChatResponse,
+  EmbeddingVisualization,
   HealthResponse,
   KnowledgeBase,
   RagDocument,
@@ -47,6 +48,10 @@ export const api = {
     request<void>(`/api/knowledge-bases/${id}`, { method: 'DELETE' }),
   documents: (knowledgeBaseId: string) =>
     request<RagDocument[]>(`/api/knowledge-bases/${knowledgeBaseId}/documents`),
+  embeddingVisualization: (knowledgeBaseId: string) =>
+    request<EmbeddingVisualization>(
+      `/api/knowledge-bases/${knowledgeBaseId}/embedding-visualization`,
+    ),
   uploadDocuments: (knowledgeBaseId: string, files: File[]) => {
     const form = new FormData()
     files.forEach((file) => form.append('files', file))
@@ -68,4 +73,3 @@ export const api = {
     }),
   health: () => request<HealthResponse>('/api/health'),
 }
-

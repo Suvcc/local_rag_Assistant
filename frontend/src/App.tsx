@@ -16,6 +16,7 @@ import type { ChatTurn, HealthResponse, KnowledgeBase, RagDocument } from './typ
 
 const makeId = () => crypto.randomUUID()
 const PdfViewer = lazy(() => import('./PdfViewer').then((module) => ({ default: module.PdfViewer })))
+const EmbeddingVisualization = lazy(() => import('./EmbeddingVisualization').then((module) => ({ default: module.EmbeddingVisualization })))
 
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -240,6 +241,7 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
             <header className="topbar">
               <div><span className="eyebrow">Knowledge base</span><h1>{selected.name}</h1></div>
               <div className="top-actions">
+                <Link className="top-action-link" to={`/knowledge-bases/${selected.id}/visualization`}>Visualize embeddings</Link>
                 <button onClick={() => setTurns([])} disabled={!turns.length}>Clear chat</button>
                 <button className="danger-subtle" onClick={() => confirmDeleteKb(selected)}>Delete knowledge base</button>
               </div>
@@ -364,6 +366,10 @@ export default function App() {
       <Route
         path="/documents/:documentId"
         element={<Suspense fallback={<div className="viewer-message">Loading viewer…</div>}><PdfViewer /></Suspense>}
+      />
+      <Route
+        path="/knowledge-bases/:knowledgeBaseId/visualization"
+        element={<Suspense fallback={<div className="viewer-message">Preparing embedding map…</div>}><EmbeddingVisualization /></Suspense>}
       />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

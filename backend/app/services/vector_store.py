@@ -33,6 +33,16 @@ class SearchResult:
     text: str
 
 
+@dataclass(frozen=True)
+class StoredEmbedding:
+    vector: list[float]
+    document_id: str
+    document_name: str
+    page_number: int
+    chunk_index: int
+    text: str
+
+
 class VectorStore:
     collection_name = "document_chunks"
 
@@ -137,6 +147,58 @@ class VectorStore:
     async def delete_knowledge_base(self, knowledge_base_id: str) -> None:
         await self._delete_by_filter("knowledge_base_id", knowledge_base_id)
 
+    async def embeddings_for_visualization(
+        self,
+        knowledge_base_id: str,
+        ready_document_ids: list[str],
+        limit: int,
+    ) -> tuple[list[StoredEmbedding], int]:
+        if not ready_document_ids or not await self.collection_exists():
+            return [], 0
+        query_filter = qmodels.Filter(
+            must=[
+                qmodels.FieldCondition(
+                    key="knowledge_base_id",
+                    match=qmodels.MatchValue(value=knowledge_base_id),
+                ),
+                qmodels.FieldCondition(
+                    key="document_id",
+                    match=qmodels.MatchAny(any=ready_document_ids),
+                ),
+            ]
+        )
+        count_result = await asyncio.to_thread(
+            self.client.count,
+            collection_name=self.collection_name,
+            count_filter=query_filter,
+            exact=True,
+        )
+        records, _next_offset = await asyncio.to_thread(
+            self.client.scroll,
+            collection_name=self.collection_name,
+            scroll_filter=query_filter,
+            limit=limit,
+            with_payload=True,
+            with_vectors=True,
+        )
+        stored: list[StoredEmbedding] = []
+        for record in records:
+            payload: dict[str, Any] = record.payload or {}
+            vector = record.vector
+            if not isinstance(vector, list):
+                continue
+            stored.append(
+                StoredEmbedding(
+                    vector=[float(value) for value in vector],
+                    document_id=str(payload.get("document_id", "")),
+                    document_name=str(payload.get("document_name", "Unknown document")),
+                    page_number=int(payload.get("page_number", 0)),
+                    chunk_index=int(payload.get("chunk_index", 0)),
+                    text=str(payload.get("text", "")),
+                )
+            )
+        return stored, int(count_result.count)
+
     async def search(
         self,
         knowledge_base_id: str,
@@ -177,4 +239,3 @@ class VectorStore:
                 )
             )
         return results
-

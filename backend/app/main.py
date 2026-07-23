@@ -9,7 +9,7 @@ import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Query, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,11 +30,13 @@ from backend.app.schemas import (
     ChatResponse,
     ComponentHealth,
     DocumentOut,
+    EmbeddingVisualizationOut,
     HealthResponse,
     KnowledgeBaseCreate,
     KnowledgeBaseOut,
     UploadResponse,
 )
+from backend.app.services.embedding_visualization import project_embeddings
 from backend.app.services.indexing import IndexCoordinator
 from backend.app.services.ingestion import IngestionManager
 from backend.app.services.ollama import OllamaClient
@@ -204,6 +206,43 @@ def create_app(settings: Settings | None = None, ollama: OllamaClient | None = N
             .order_by(Document.created_at.desc())
         ).all()
         return [_document_out(document) for document in documents]
+
+    @app.get(
+        "/api/knowledge-bases/{knowledge_base_id}/embedding-visualization",
+        response_model=EmbeddingVisualizationOut,
+    )
+    async def embedding_visualization(
+        knowledge_base_id: str,
+        limit: int | None = Query(default=None, ge=10, le=2000),
+    ) -> EmbeddingVisualizationOut:
+        effective_limit = limit or min(500, config.visualization_max_points)
+        if effective_limit > config.visualization_max_points:
+            raise AppError(
+                400,
+                "visualization_limit_exceeded",
+                f"Visualization is limited to {config.visualization_max_points} points",
+            )
+        with database.session_factory() as session:
+            if session.get(KnowledgeBase, knowledge_base_id) is None:
+                raise AppError(404, "knowledge_base_not_found", "Knowledge base not found")
+            ready_document_ids = list(
+                session.scalars(
+                    select(Document.id).where(
+                        Document.knowledge_base_id == knowledge_base_id,
+                        Document.status == DocumentStatus.READY.value,
+                    )
+                ).all()
+            )
+        records, total_points = await vectors.embeddings_for_visualization(
+            knowledge_base_id,
+            ready_document_ids,
+            effective_limit,
+        )
+        return await asyncio.to_thread(
+            project_embeddings,
+            records,
+            total_points=total_points,
+        )
 
     async def _save_upload(upload: UploadFile, destination: Path) -> tuple[int, str]:
         digest = hashlib.sha256()

@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     generation_temperature: float = Field(default=0.1, ge=0, le=2)
     retrieval_limit: int = Field(default=10, ge=1, le=30)
     relevance_threshold: float = Field(default=0.30, ge=-1, le=1)
+    visualization_max_points: int = Field(default=750, ge=50, le=2000)
     max_upload_mb: int = Field(default=100, ge=1, le=2048)
     max_upload_batch: int = Field(default=10, ge=1, le=50)
     embedding_batch_size: int = Field(default=16, ge=1, le=128)
@@ -104,4 +105,3 @@ class Settings(BaseSettings):
         self.frontend_dist = self.frontend_dist.resolve()
         for path in (self.data_dir, self.vector_path, self.pdf_path, self.temp_path, self.log_path.parent):
             path.mkdir(parents=True, exist_ok=True)
-

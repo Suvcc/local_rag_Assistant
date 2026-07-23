@@ -48,6 +48,26 @@ export interface ChatTurn {
   pending?: boolean
 }
 
+export interface EmbeddingVisualizationPoint {
+  x: number
+  y: number
+  document_id: string
+  document_name: string
+  page_number: number
+  chunk_index: number
+  text_preview: string
+}
+
+export interface EmbeddingVisualization {
+  projection: 'tsne' | 'linear'
+  total_points: number
+  displayed_points: number
+  sampled: boolean
+  original_dimensions: number
+  perplexity: number | null
+  points: EmbeddingVisualizationPoint[]
+}
+
 export interface HealthResponse {
   status: 'ok' | 'degraded'
   database: ComponentHealth
@@ -61,4 +81,3 @@ interface ComponentHealth {
   status: 'ok' | 'unavailable' | 'incompatible'
   detail?: string | null
 }
-

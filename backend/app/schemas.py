@@ -85,6 +85,26 @@ class ChatResponse(BaseModel):
     general_knowledge: str | None = None
 
 
+class EmbeddingVisualizationPoint(BaseModel):
+    x: float
+    y: float
+    document_id: str
+    document_name: str
+    page_number: int
+    chunk_index: int
+    text_preview: str
+
+
+class EmbeddingVisualizationOut(BaseModel):
+    projection: Literal["tsne", "linear"]
+    total_points: int
+    displayed_points: int
+    sampled: bool
+    original_dimensions: int
+    perplexity: float | None
+    points: list[EmbeddingVisualizationPoint]
+
+
 class ComponentHealth(BaseModel):
     status: Literal["ok", "unavailable", "incompatible"]
     detail: str | None = None
@@ -97,4 +117,3 @@ class HealthResponse(BaseModel):
     ollama: ComponentHealth
     generator: ComponentHealth
     embedding_model: ComponentHealth
-

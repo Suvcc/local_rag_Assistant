@@ -43,25 +43,46 @@ def embed(payload: dict):
     return {"model": payload.get("model"), "embeddings": [vector(item) for item in inputs]}
 
 
-@app.post("/api/chat")
-def chat(payload: dict):
+def chat_answer(payload: dict) -> str:
     messages = payload.get("messages", [])
-    if "format" not in payload:
+    if "format" not in payload and "response_format" not in payload:
         content = messages[-1].get("content", "") if messages else ""
         marker = "Current question:"
-        answer = content.split(marker, 1)[-1].strip() if marker in content else content[:160]
-    else:
-        answer = json.dumps(
-            {
-                "mode": "grounded",
-                "grounded_blocks": [
-                    {
-                        "text": "The manual states that protective grounding resistance must be 5 ohms or less.",
-                        "source_ids": ["S1"],
-                    }
-                ],
-                "general_knowledge": None,
-            }
-        )
+        return content.split(marker, 1)[-1].strip() if marker in content else content[:160]
+    return json.dumps(
+        {
+            "mode": "grounded",
+            "grounded_blocks": [
+                {
+                    "text": "The manual states that protective grounding resistance must be 5 ohms or less.",
+                    "source_ids": ["S1"],
+                }
+            ],
+            "general_knowledge": None,
+        }
+    )
+
+
+@app.post("/api/chat")
+def chat(payload: dict):
+    answer = chat_answer(payload)
     return {"message": {"role": "assistant", "content": answer}, "done": True}
 
+
+@app.post("/v1/chat/completions")
+def openai_chat(payload: dict):
+    answer = chat_answer(payload)
+    return {
+        "id": "browser-chat",
+        "object": "chat.completion",
+        "created": 0,
+        "model": payload.get("model", "browser-model"),
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": answer},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+    }
