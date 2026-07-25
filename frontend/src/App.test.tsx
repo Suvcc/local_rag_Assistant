@@ -66,7 +66,45 @@ describe('App', () => {
     expect(upload.form?.getAll('files')).toHaveLength(2)
   })
 
-  it('shows the selected knowledge base embedding map', async () => {
+  it('supports embedding-map hover, selection, filtering, recompute, and cited-page links', async () => {
+    let visualizationRequests = 0
+    const visualization = {
+      projection: 'tsne',
+      total_points: 3,
+      displayed_points: 3,
+      sampled: false,
+      original_dimensions: 8,
+      perplexity: 2,
+      points: [
+        {
+          x: -1,
+          y: 0,
+          document_id: 'document-1',
+          document_name: 'safety.pdf',
+          page_number: 1,
+          chunk_index: 0,
+          text_preview: 'Grounding resistance requirements.',
+        },
+        {
+          x: 0,
+          y: 1,
+          document_id: 'document-1',
+          document_name: 'safety.pdf',
+          page_number: 2,
+          chunk_index: 1,
+          text_preview: 'Protective equipment requirements.',
+        },
+        {
+          x: 1,
+          y: -1,
+          document_id: 'document-2',
+          document_name: 'network.pdf',
+          page_number: 4,
+          chunk_index: 0,
+          text_preview: 'Network failover requirements.',
+        },
+      ],
+    }
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url.endsWith('/api/knowledge-bases')) {
@@ -75,39 +113,13 @@ describe('App', () => {
           name: 'Safety manuals',
           created_at: '',
           updated_at: '',
-          document_count: 1,
-          ready_document_count: 1,
+          document_count: 2,
+          ready_document_count: 2,
         }]), { status: 200 })
       }
       if (url.endsWith('/api/knowledge-bases/safety/embedding-visualization')) {
-        return new Response(JSON.stringify({
-          projection: 'tsne',
-          total_points: 2,
-          displayed_points: 2,
-          sampled: false,
-          original_dimensions: 8,
-          perplexity: 2,
-          points: [
-            {
-              x: -1,
-              y: 0,
-              document_id: 'document-1',
-              document_name: 'safety.pdf',
-              page_number: 1,
-              chunk_index: 0,
-              text_preview: 'Grounding resistance requirements.',
-            },
-            {
-              x: 1,
-              y: 0,
-              document_id: 'document-1',
-              document_name: 'safety.pdf',
-              page_number: 2,
-              chunk_index: 1,
-              text_preview: 'Protective equipment requirements.',
-            },
-          ],
-        }), { status: 200 })
+        visualizationRequests += 1
+        return new Response(JSON.stringify(visualization), { status: 200 })
       }
       return new Response(JSON.stringify([]), { status: 200 })
     })
@@ -115,10 +127,36 @@ describe('App', () => {
     const result = renderApp(['/knowledge-bases/safety/visualization'])
 
     expect(await screen.findByRole('heading', { name: 'Semantic neighborhood map' })).toBeInTheDocument()
-    expect(await screen.findByRole('img', { name: /projection of 2 embedded chunks/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'safety.pdf' })).toBeInTheDocument()
-    expect(result.container.querySelectorAll('.embedding-point')).toHaveLength(2)
+    expect(await screen.findByRole('img', { name: /projection of 3 embedded chunks/i })).toBeInTheDocument()
+    expect(result.container.querySelectorAll('.embedding-point')).toHaveLength(3)
+
+    const firstPoint = result.container.querySelector<SVGCircleElement>('.embedding-point')
+    expect(firstPoint).not.toBeNull()
+    fireEvent.mouseEnter(firstPoint!)
+    expect(await screen.findByText('safety.pdf · page 1 · chunk 1')).toBeInTheDocument()
+    expect(screen.getByText('Grounding resistance requirements.')).toBeInTheDocument()
+
+    fireEvent.mouseLeave(firstPoint!)
+    expect(screen.getByText('Hover over a point to preview its chunk. Click a point to keep it selected.')).toBeInTheDocument()
+
+    fireEvent.click(firstPoint!)
+    fireEvent.mouseLeave(firstPoint!)
+    expect(screen.getByText('safety.pdf · page 1 · chunk 1')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open cited page' })).toHaveAttribute(
+      'href',
+      '/documents/document-1?page=1',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'network.pdf' }))
+    await waitFor(() => expect(result.container.querySelectorAll('.embedding-point')).toHaveLength(1))
+    expect(screen.getByRole('img', { name: /projection of 1 embedded chunks/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'network.pdf' }))
+    await waitFor(() => expect(result.container.querySelectorAll('.embedding-point')).toHaveLength(3))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recompute map' }))
+    await waitFor(() => expect(visualizationRequests).toBe(2))
+    expect(result.container.querySelectorAll('.embedding-point')).toHaveLength(3)
     expect(screen.getByText(/not accuracy scores/i)).toBeInTheDocument()
   })
 })
-

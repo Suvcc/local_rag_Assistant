@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && powershell.exe -NoProfile -ExecutionPolicy Bypass -File ../scripts/frontend-build.ps1 -Mode Record",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.66.0",
@@ -31,4 +31,3 @@
     "vitest": "^3.0.0"
   }
 }
-

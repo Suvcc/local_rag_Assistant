@@ -13,6 +13,12 @@ if (-not (Test-Path -LiteralPath $Python)) {
     throw "Python environment not found. Run scripts\install-offline.ps1 or create .venv with Python 3.12."
 }
 
+$FrontendBuild = Join-Path $PSScriptRoot "frontend-build.ps1"
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $FrontendBuild -Mode Ensure -ProjectRoot $ProjectRoot
+if ($LASTEXITCODE -ne 0) {
+    throw "Frontend validation failed."
+}
+
 $Ollama = Get-Command ollama.exe -ErrorAction SilentlyContinue
 $ResolvedConfigJson = & $Python -m backend.app.cli config
 if ($LASTEXITCODE -ne 0) {

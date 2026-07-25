@@ -27,6 +27,10 @@ try {
     Pop-Location
 }
 
+$FrontendBuild = Join-Path $PSScriptRoot "frontend-build.ps1"
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $FrontendBuild -Mode Check -ProjectRoot $ProjectRoot
+if ($LASTEXITCODE -ne 0) { throw "Frontend build-state validation failed." }
+
 $ProjectFiles = Join-Path $Bundle "project"
 New-Item -ItemType Directory -Force -Path $ProjectFiles | Out-Null
 Copy-Item -Recurse -Force (Join-Path $ProjectRoot "backend") $ProjectFiles

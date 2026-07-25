@@ -113,6 +113,7 @@ Start Local RAG.cmd
 ```
 
 It starts FastAPI and opens <http://127.0.0.1:8000>. Model problems are shown as warnings and in the health endpoint; they no longer prevent the backend itself from starting.
+Before FastAPI starts, the launcher validates `frontend/dist/build-state.json` against the current frontend source. A missing or stale bundle is rebuilt automatically only when `npm` and the existing local `node_modules` build tools are available. Startup never installs packages or accesses the internet. If those tools are unavailable, the launcher stops with the exact manual build commands instead of serving an outdated interface.
 
 To start only the backend, double-click:
 
@@ -233,6 +234,24 @@ Evaluate the included three-book corpus and generate a timestamped report:
 ```
 
 Add `--debug` to write a JSONL trace containing retrieved chunks, raw generation attempts, and validation errors. Evaluation data and report interpretation are documented in [`eval/README.md`](eval/README.md).
+
+## Vector-store investigation notebook
+
+The guided notebook at [`notebooks/rag_vector_store_investigation.ipynb`](notebooks/rag_vector_store_investigation.ipynb) inspects the live local index without writing to it. It covers document/chunk counts, stored vectors, retrieval, an exploratory t-SNE map, and in-memory chunking experiments.
+
+Install its optional tools once:
+
+```powershell
+uv sync --extra notebook
+```
+
+Start JupyterLab from the project root:
+
+```powershell
+.\.venv\Scripts\jupyter.exe lab
+```
+
+Keep Ollama running, but stop the FastAPI web server before opening the notebook. The local Qdrant index permits only one client process at a time. Select the intended knowledge base in the notebook's setup cell, then run the cells top to bottom. The experiment section embeds alternate chunks in memory only; it does not change SQLite, PDFs, or the production vector collection.
 
 ## Runtime storage
 

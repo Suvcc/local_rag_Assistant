@@ -150,7 +150,9 @@ py -3.12 -m venv .venv
 
 If `.venv\Scripts\python.exe` already exists, this step is normally unnecessary.
 
-### 4.5 Build the frontend when `frontend/dist` is missing
+### 4.5 Build and validate the production frontend
+
+For the first frontend build in a source checkout:
 
 ```powershell
 Set-Location frontend
@@ -159,8 +161,11 @@ npm.cmd run build
 Set-Location ..
 ```
 
-The production backend serves this compiled frontend from the same loopback address.
+The build writes the compiled application to `frontend/dist` and records a source fingerprint in `frontend/dist/build-state.json`. The production backend serves this compiled frontend from the same loopback address.
 
+`Start Local RAG.cmd` checks that fingerprint before starting FastAPI. When the bundle is missing or stale, it rebuilds automatically only if `npm` and the already-installed TypeScript/Vite tools exist locally. The launcher never runs `npm install` and never downloads packages. If local build tools are missing, it stops with manual instructions instead of serving an old frontend.
+
+Prepared offline bundles already contain a validated `frontend/dist`, so installed bundles start without Node.js or frontend source files.
 ## 5. Start and stop the application
 
 ### Simplest option: complete application
@@ -174,11 +179,11 @@ Start Local RAG.cmd
 This launcher:
 
 1. Changes to the project folder.
-2. Resolves the active `.env` configuration.
-3. Prints warnings if Ollama or a configured model is unavailable.
-4. Starts FastAPI on `127.0.0.1:8000` even when a model warning exists.
-5. Opens the application in the default browser.
-
+2. Validates the production frontend and rebuilds a stale bundle from installed local tools.
+3. Resolves the active `.env` configuration.
+4. Prints warnings if Ollama or a configured model is unavailable.
+5. Starts FastAPI on `127.0.0.1:8000` even when a model warning exists.
+6. Opens the application in the default browser.
 ### Backend only
 
 Double-click:
@@ -458,6 +463,8 @@ npm.cmd run test:e2e
 Set-Location ..
 ```
 
+This command builds and fingerprints the production frontend before Playwright starts the packaged FastAPI application.
+
 ### Capacity harness
 
 The deterministic harness exercises the real SQLite, Qdrant, PDF extraction, ingestion, retrieval, citation, and cleanup path without downloading a model:
@@ -575,6 +582,18 @@ Invoke-RestMethod http://127.0.0.1:11434/api/tags
 
 If that request fails, the issue is between the backend and the local Ollama service rather than the React frontend.
 
+### The launcher reports a missing or stale frontend
+
+In a source checkout, install the frontend dependencies once and build:
+
+```powershell
+Set-Location frontend
+npm.cmd install
+npm.cmd run build
+Set-Location ..
+```
+
+Afterward, normal startup validates the recorded fingerprint and rebuilds only when these local tools remain available. Offline installations should already contain `frontend/dist/index.html`; recreate the offline bundle if that packaged file is missing.
 ### Port 8000 is already in use
 
 Close the previous backend window, or identify the process:
