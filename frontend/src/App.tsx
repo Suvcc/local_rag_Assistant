@@ -29,16 +29,25 @@ function statusLabel(status: RagDocument['status']) {
 
 function HealthBadge({ health }: { health?: HealthResponse }) {
   const detail = health?.status === 'ok'
-    ? 'Local models and storage are ready'
-    : [health?.ollama.detail, health?.generator.detail, health?.embedding_model.detail, health?.vector_index.detail]
+    ? 'Configured models and storage are ready'
+    : [health?.generation.detail, health?.embedding.detail, health?.vector_index.detail]
         .filter(Boolean)
         .join(' · ')
   return (
     <div className={`health-badge ${health?.status === 'ok' ? 'healthy' : 'degraded'}`} title={detail}>
       <span className="health-dot" />
-      {health?.status === 'ok' ? 'Local system ready' : 'Setup required'}
+      {health?.status === 'ok' ? 'System ready' : 'Setup required'}
     </div>
   )
+}
+
+function providerDisclosure(health?: HealthResponse) {
+  const generationExternal = health?.generation.location === 'external'
+  const embeddingExternal = health?.embedding.location === 'external'
+  if (generationExternal && embeddingExternal) return 'Document chunks, questions, and retrieved passages may be sent to external providers.'
+  if (generationExternal) return 'Questions and retrieved passages may be sent to the external generation provider.'
+  if (embeddingExternal) return 'Document chunks and questions may be sent to the external embedding provider.'
+  return 'Documents and questions stay on this computer.'
 }
 
 interface WorkspaceProps {
@@ -225,7 +234,10 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
             </button>
           ))}
         </nav>
-        <div className="sidebar-footer"><HealthBadge health={healthQuery.data} /><small>Everything stays on this computer</small></div>
+        <div className="sidebar-footer">
+          <HealthBadge health={healthQuery.data} />
+          <small>{providerDisclosure(healthQuery.data)}</small>
+        </div>
       </aside>
 
       <main className="main-area">

@@ -49,7 +49,8 @@ async def test_generate_retries_with_compact_output_after_invalid_json() -> None
     )
     service = object.__new__(RagService)
     service.ollama = ollama
-    service.settings = type("Settings", (), {"generation_max_tokens": 1600})()
+    prompts = type("Prompts", (), {"answer_system": "Answer from sources.", "repair_instruction": "Repair JSON."})()
+    service.settings = type("Settings", (), {"generation_max_tokens": 1600, "prompts": prompts})()
     sources = [
         SearchResult(
             source_id="S1",

@@ -1,0 +1,34 @@
+[server]
+app_name = "Local RAG Technical Knowledge Assistant"
+environment = "production"
+host = "127.0.0.1"
+port = 8000
+data_dir = "data"
+frontend_dist = "frontend/dist"
+
+[upload]
+max_file_mb = 100
+max_batch = 10
+embedding_batch_size = 16
+
+[retrieval]
+top_k = 10
+relevance_threshold = 0.30
+
+[generation]
+context_size = 8192
+max_output_tokens = 800
+temperature = 0.1
+
+[chunking]
+target_chars = 1500
+max_chars = 2200
+overlap_chars = 200
+version = "page-blocks-v1"
+
+[visualization]
+max_points = 750
+
+[logging]
+max_bytes = 5000000
+backup_count = 3

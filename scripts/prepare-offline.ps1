@@ -38,6 +38,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $ProjectFiles "frontend") |
 Copy-Item -Recurse -Force (Join-Path $ProjectRoot "frontend\dist") (Join-Path $ProjectFiles "frontend\dist")
 Copy-Item -Recurse -Force (Join-Path $ProjectRoot "scripts") $ProjectFiles
 Copy-Item -Recurse -Force (Join-Path $ProjectRoot "eval") $ProjectFiles
+Copy-Item -Recurse -Force (Join-Path $ProjectRoot "config") $ProjectFiles
 Copy-Item -Force (Join-Path $ProjectRoot "pyproject.toml") $ProjectFiles
 Copy-Item -Force (Join-Path $ProjectRoot ".env.example") $ProjectFiles
 

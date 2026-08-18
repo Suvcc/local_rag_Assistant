@@ -9,11 +9,9 @@ from tests.conftest import FakeOllama
 
 
 class ChangedEmbeddingOllama(FakeOllama):
-    async def model_info(self, model: str) -> dict:
-        info = await super().model_info(model)
-        if model == self.settings.embedding_model:
-            info["digest"] = "changed-embedding-digest"
-        return info
+    async def embedding_identity(self):
+        identity = await super().embedding_identity()
+        return type(identity)(identity.provider, identity.endpoint, identity.model, "changed-embedding-digest", identity.dimension)
 
 
 def wait_for_ready(client: TestClient, knowledge_base_id: str) -> dict:

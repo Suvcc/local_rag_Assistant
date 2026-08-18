@@ -72,12 +72,14 @@ export interface HealthResponse {
   status: 'ok' | 'degraded'
   database: ComponentHealth
   vector_index: ComponentHealth
-  ollama: ComponentHealth
-  generator: ComponentHealth
-  embedding_model: ComponentHealth
+  generation: ComponentHealth
+  embedding: ComponentHealth
 }
 
 interface ComponentHealth {
   status: 'ok' | 'unavailable' | 'incompatible'
   detail?: string | null
+  provider?: 'ollama' | 'openai_compatible' | null
+  model?: string | null
+  location?: 'local' | 'external' | null
 }

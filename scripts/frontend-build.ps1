@@ -68,7 +68,14 @@ function Get-FrontendFingerprint {
             throw "Fingerprint input escaped the frontend directory: $($file.FullName)"
         }
         $relativePath = $file.FullName.Substring($rootPrefix.Length).Replace("\", "/")
-        $fileHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $stream = [System.IO.File]::OpenRead($file.FullName)
+        $fileHasher = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $fileHash = ([System.BitConverter]::ToString($fileHasher.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
+        } finally {
+            $fileHasher.Dispose()
+            $stream.Dispose()
+        }
         "$relativePath`:$fileHash"
     }
     if (-not $entries) {

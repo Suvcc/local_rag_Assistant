@@ -8,7 +8,8 @@ from typing import Any
 import pymupdf
 import pytest
 
-from backend.app.config import Settings
+from backend.app.config import Settings, load_settings
+from backend.app.services.ai import EmbeddingIdentity
 
 
 class FakeOllama:
@@ -23,6 +24,15 @@ class FakeOllama:
             {"name": self.settings.llm_model, "digest": "generator-test-digest"},
             {"name": self.settings.embedding_model, "digest": "embedding-test-digest"},
         ]
+
+    async def generation_health(self) -> None:
+        return None
+
+    async def embedding_health(self) -> None:
+        return None
+
+    async def embedding_identity(self) -> EmbeddingIdentity:
+        return EmbeddingIdentity("ollama", "http://127.0.0.1:11434", self.settings.embedding_model, "embedding-test-digest", 8)
 
     async def model_info(self, model: str) -> dict[str, Any]:
         digest = "embedding-test-digest" if model == self.settings.embedding_model else "generator-test-digest"
@@ -66,14 +76,14 @@ class FakeOllama:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return Settings(
-        data_dir=tmp_path / "data",
-        frontend_dist=tmp_path / "dist",
-        relevance_threshold=-1,
-        chunk_target_chars=500,
-        chunk_max_chars=800,
-        chunk_overlap_chars=80,
-    )
+    base = load_settings()
+    server = base.app.server.model_copy(update={"data_dir": tmp_path / "data", "frontend_dist": tmp_path / "dist"})
+    app = base.app.model_copy(update={
+        "server": server,
+        "retrieval": base.app.retrieval.model_copy(update={"relevance_threshold": -1}),
+        "chunking": base.app.chunking.model_copy(update={"target_chars": 500, "max_chars": 800, "overlap_chars": 80}),
+    })
+    return base.model_copy(update={"app": app})
 
 
 @pytest.fixture

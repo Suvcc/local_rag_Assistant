@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 from contextlib import asynccontextmanager
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Query, Request, UploadFile
@@ -20,11 +21,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.app.config import Settings
-from backend.app.database import Database
+from backend.app.config import Settings, endpoint_location, load_settings
+from backend.app.database import (
+    Database,
+    Document,
+    DocumentStatus,
+    IndexMetadata,
+    KnowledgeBase,
+    new_uuid,
+)
 from backend.app.errors import AppError, app_error_handler
-from backend.app.logging_config import configure_logging, release_logging
-from backend.app.models import Document, DocumentStatus, IndexMetadata, KnowledgeBase, new_uuid
 from backend.app.schemas import (
     ChatQuery,
     ChatResponse,
@@ -36,31 +42,51 @@ from backend.app.schemas import (
     KnowledgeBaseOut,
     UploadResponse,
 )
+from backend.app.services.ai import AIClient
+from backend.app.services.documents import IngestionManager, inspect_pdf
 from backend.app.services.embedding_visualization import project_embeddings
-from backend.app.services.indexing import IndexCoordinator
-from backend.app.services.ingestion import IngestionManager
-from backend.app.services.ollama import OllamaClient
-from backend.app.services.pdf_processing import inspect_pdf
 from backend.app.services.rag import RagService
-from backend.app.services.vector_store import VectorStore
+from backend.app.services.vector_store import IndexCoordinator, VectorStore
 
 logger = logging.getLogger(__name__)
+
+
+def configure_logging(settings: Settings) -> RotatingFileHandler:
+    root = logging.getLogger()
+    resolved = str(settings.log_path.resolve())
+    for existing in root.handlers:
+        if getattr(existing, "_rag_path", None) == resolved:
+            existing._rag_users = getattr(existing, "_rag_users", 1) + 1
+            return existing
+    handler = RotatingFileHandler(settings.log_path, maxBytes=settings.log_max_bytes, backupCount=settings.log_backup_count, encoding="utf-8")
+    handler._rag_path, handler._rag_users = resolved, 1
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    root.setLevel(logging.INFO)
+    root.addHandler(handler)
+    return handler
+
+
+def release_logging(handler: RotatingFileHandler) -> None:
+    handler._rag_users -= 1
+    if handler._rag_users <= 0:
+        logging.getLogger().removeHandler(handler)
+        handler.close()
 
 
 def _document_out(document: Document) -> DocumentOut:
     return DocumentOut.model_validate(document)
 
 
-def create_app(settings: Settings | None = None, ollama: OllamaClient | None = None) -> FastAPI:
-    config = settings or Settings()
+def create_app(settings: Settings | None = None, ai: AIClient | None = None) -> FastAPI:
+    config = settings or load_settings()
     config.prepare_directories()
     database = Database(config)
     database.create_schema()
     vectors = VectorStore(config)
-    ollama_client = ollama or OllamaClient(config)
-    coordinator = IndexCoordinator(config, database, ollama_client, vectors)
-    ingestion = IngestionManager(config, database, ollama_client, vectors, coordinator)
-    rag = RagService(config, database, ollama_client, vectors, coordinator)
+    ai_client = ai or AIClient(config)
+    coordinator = IndexCoordinator(config, database, ai_client, vectors)
+    ingestion = IngestionManager(config, database, ai_client, vectors, coordinator)
+    rag = RagService(config, database, ai_client, vectors, coordinator)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -68,7 +94,7 @@ def create_app(settings: Settings | None = None, ollama: OllamaClient | None = N
         app.state.settings = config
         app.state.database = database
         app.state.vectors = vectors
-        app.state.ollama = ollama_client
+        app.state.ai = ai_client
         app.state.coordinator = coordinator
         app.state.ingestion = ingestion
         app.state.rag = rag
@@ -78,7 +104,7 @@ def create_app(settings: Settings | None = None, ollama: OllamaClient | None = N
         finally:
             await ingestion.stop()
             await vectors.close()
-            await ollama_client.close()
+            await ai_client.close()
             database.close()
             release_logging(log_handler)
 
@@ -388,9 +414,10 @@ def create_app(settings: Settings | None = None, ollama: OllamaClient | None = N
     async def health() -> HealthResponse:
         database_health = ComponentHealth(status="ok")
         vector_health = ComponentHealth(status="ok")
-        ollama_health = ComponentHealth(status="ok")
-        generator_health = ComponentHealth(status="ok")
-        embedding_health = ComponentHealth(status="ok")
+        generation_config = config.models.generation
+        embedding_config = config.models.embedding
+        generator_health = ComponentHealth(status="ok", provider=generation_config.provider, model=generation_config.model, location=endpoint_location(generation_config.base_url))
+        embedding_health = ComponentHealth(status="ok", provider=embedding_config.provider, model=embedding_config.model, location=endpoint_location(embedding_config.base_url))
         embedding_available = False
         try:
             with database.session_factory() as session:
@@ -402,18 +429,14 @@ def create_app(settings: Settings | None = None, ollama: OllamaClient | None = N
         except Exception:
             vector_health = ComponentHealth(status="unavailable", detail="Vector index unavailable")
         try:
-            models = await ollama_client.list_models()
-            names = {str(item.get("name") or item.get("model")) for item in models}
-            if config.llm_model not in names:
-                generator_health = ComponentHealth(status="unavailable", detail="Model is not installed")
-            if config.embedding_model not in names:
-                embedding_health = ComponentHealth(status="unavailable", detail="Model is not installed")
-            else:
-                embedding_available = True
+            await ai_client.generation_health()
         except AppError as exc:
-            ollama_health = ComponentHealth(status="unavailable", detail=exc.message)
-            generator_health = ComponentHealth(status="unavailable", detail="Ollama unavailable")
-            embedding_health = ComponentHealth(status="unavailable", detail="Ollama unavailable")
+            generator_health = generator_health.model_copy(update={"status": "unavailable", "detail": exc.message})
+        try:
+            await ai_client.embedding_health()
+            embedding_available = True
+        except AppError as exc:
+            embedding_health = embedding_health.model_copy(update={"status": "unavailable", "detail": exc.message})
         if embedding_available:
             try:
                 await coordinator.ensure_compatible()
@@ -438,15 +461,14 @@ def create_app(settings: Settings | None = None, ollama: OllamaClient | None = N
                     status="incompatible",
                     detail="Embedding model changed; reindex required",
                 )
-        components = [database_health, vector_health, ollama_health, generator_health, embedding_health]
+        components = [database_health, vector_health, generator_health, embedding_health]
         status = "ok" if all(component.status == "ok" for component in components) else "degraded"
         return HealthResponse(
             status=status,
             database=database_health,
             vector_index=vector_health,
-            ollama=ollama_health,
-            generator=generator_health,
-            embedding_model=embedding_health,
+            generation=generator_health,
+            embedding=embedding_health,
         )
 
     frontend_dist = config.frontend_dist

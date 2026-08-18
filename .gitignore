@@ -1,4 +1,7 @@
 .env
+config/app.toml
+config/models.toml
+config/prompts.toml
 .venv/
 __pycache__/
 *.py[cod]

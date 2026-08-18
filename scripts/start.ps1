@@ -19,22 +19,23 @@ if ($LASTEXITCODE -ne 0) {
     throw "Frontend validation failed."
 }
 
-$Ollama = Get-Command ollama.exe -ErrorAction SilentlyContinue
 $ResolvedConfigJson = & $Python -m backend.app.cli config
 if ($LASTEXITCODE -ne 0) {
     throw "Application configuration could not be loaded. Check the .env file."
 }
 $ResolvedConfig = $ResolvedConfigJson | ConvertFrom-Json
-$RequiredModels = @($ResolvedConfig.llm_model, $ResolvedConfig.embedding_model)
+$ModelConfigs = @($ResolvedConfig.models.generation, $ResolvedConfig.models.embedding)
+$OllamaConfigs = @($ModelConfigs | Where-Object { $_.provider -eq "ollama" })
+$Ollama = Get-Command ollama.exe -ErrorAction SilentlyContinue
 
-if (-not $Ollama) {
+if ($OllamaConfigs.Count -gt 0 -and -not $Ollama) {
     Write-Warning "Ollama is not installed or not on PATH. The backend will start, but indexing and chat will remain unavailable."
-} else {
+} elseif ($OllamaConfigs.Count -gt 0) {
     $Models = & $Ollama.Source list
     if ($LASTEXITCODE -ne 0) {
         Write-Warning "Ollama is not responding. The backend will start; start Ollama before uploading or asking questions."
     } else {
-        foreach ($Model in $RequiredModels) {
+        foreach ($Model in @($OllamaConfigs.model | Select-Object -Unique)) {
             if ($Models -notmatch [regex]::Escape($Model)) {
                 Write-Warning "Configured model '$Model' was not found by Ollama. The backend will still start."
             }
@@ -42,8 +43,6 @@ if (-not $Ollama) {
     }
 }
 
-$env:RAG_HOST = "127.0.0.1"
-$env:RAG_PORT = $Port.ToString()
 if (-not $NoBrowser) {
     Start-Process "http://127.0.0.1:$Port"
 }

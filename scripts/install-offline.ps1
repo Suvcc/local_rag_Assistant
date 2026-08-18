@@ -22,4 +22,10 @@ if ($LASTEXITCODE -ne 0) { throw "Offline Python installation failed." }
 if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot ".env"))) {
     Copy-Item -Force (Join-Path $ProjectRoot ".env.example") (Join-Path $ProjectRoot ".env")
 }
-Write-Host "Installation complete. Ensure Ollama and both model artifacts are installed, then run scripts\start.ps1."
+foreach ($Name in @("app", "models", "prompts")) {
+    $LocalConfig = Join-Path $ProjectRoot "config\$Name.toml"
+    if (-not (Test-Path -LiteralPath $LocalConfig)) {
+        Copy-Item -Force (Join-Path $ProjectRoot "config\$Name.example.toml") $LocalConfig
+    }
+}
+Write-Host "Installation complete. Configure config\models.toml, then run scripts\start.ps1."

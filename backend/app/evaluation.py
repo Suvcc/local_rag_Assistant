@@ -9,14 +9,12 @@ from statistics import mean
 from sqlalchemy import select
 
 from backend.app.config import Settings
-from backend.app.database import Database
+from backend.app.database import Database, KnowledgeBase
 from backend.app.errors import AppError
-from backend.app.models import KnowledgeBase
 from backend.app.schemas import ChatQuery
-from backend.app.services.indexing import IndexCoordinator
-from backend.app.services.ollama import OllamaClient
+from backend.app.services.ai import AIClient
 from backend.app.services.rag import RagService
-from backend.app.services.vector_store import VectorStore
+from backend.app.services.vector_store import IndexCoordinator, VectorStore
 
 
 @dataclass(frozen=True)
@@ -152,7 +150,7 @@ async def evaluate(
     database = Database(settings)
     database.create_schema()
     vectors = VectorStore(settings)
-    ollama = OllamaClient(settings)
+    ollama = AIClient(settings)
     coordinator = IndexCoordinator(settings, database, ollama, vectors)
     rag = RagService(settings, database, ollama, vectors, coordinator)
     cases = load_dataset(dataset_path)
@@ -187,7 +185,7 @@ async def evaluate(
                 }
                 debug_rows.append(debug_record)
             instruction = (
-                "Instruct: Given a technical question, retrieve passages that answer it.\n"
+                f"Instruct: {settings.prompts.retrieval_instruction}\n"
                 f"Query: {case.question}"
             )
             vector = (await ollama.embed([instruction]))[0]
@@ -298,6 +296,7 @@ async def evaluate(
 
         answerable = [row for row in retrieval_rows if row["answerable"]]
         return {
+            "configuration": settings.sanitized(),
             "cases": len(cases),
             "retrieval_page_hit_at_k": sum(row["hit"] for row in answerable) / len(answerable),
             "citation_precision": mean(citation_precisions) if citation_precisions else 0,

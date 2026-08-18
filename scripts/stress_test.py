@@ -13,8 +13,9 @@ from typing import Any
 import pymupdf
 from fastapi.testclient import TestClient
 
-from backend.app.config import Settings
+from backend.app.config import Settings, load_settings
 from backend.app.main import create_app
+from backend.app.services.ai import EmbeddingIdentity
 
 
 class StressOllama:
@@ -32,6 +33,11 @@ class StressOllama:
 
     async def model_info(self, model: str) -> dict[str, Any]:
         return {"digest": "stress-embedding" if "embedding" in model else "stress-generator"}
+
+    async def generation_health(self) -> None: return None
+    async def embedding_health(self) -> None: return None
+    async def embedding_identity(self) -> EmbeddingIdentity:
+        return EmbeddingIdentity("ollama", "stress", self.settings.embedding_model, "stress-embedding", 8)
 
     async def embed(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         vectors: list[list[float]] = []
@@ -78,13 +84,10 @@ def make_pdf(document_number: int, pages: int) -> bytes:
 def run(document_count: int, pages_per_document: int) -> dict[str, float | int]:
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="local-rag-stress-") as directory:
-        settings = Settings(
-            data_dir=Path(directory) / "data",
-            frontend_dist=Path(directory) / "dist",
-            relevance_threshold=-1,
-            max_upload_batch=10,
-            embedding_batch_size=64,
-        )
+        base = load_settings()
+        server = base.app.server.model_copy(update={"data_dir": Path(directory) / "data", "frontend_dist": Path(directory) / "dist"})
+        app_config = base.app.model_copy(update={"server": server, "retrieval": base.app.retrieval.model_copy(update={"relevance_threshold": -1}), "upload": base.app.upload.model_copy(update={"max_batch": 10, "embedding_batch_size": 64})})
+        settings = base.model_copy(update={"app": app_config})
         app = create_app(settings, StressOllama(settings))
         with TestClient(app) as client:
             kb = client.post("/api/knowledge-bases", json={"name": "Stress"}).json()

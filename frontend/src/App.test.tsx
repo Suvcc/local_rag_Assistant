@@ -22,14 +22,14 @@ describe('App', () => {
       if (url.endsWith('/api/health')) {
         return new Response(JSON.stringify({
           status: 'ok', database: { status: 'ok' }, vector_index: { status: 'ok' },
-          ollama: { status: 'ok' }, generator: { status: 'ok' }, embedding_model: { status: 'ok' },
+          generation: { status: 'ok', provider: 'ollama', model: 'test', location: 'local' }, embedding: { status: 'ok', provider: 'ollama', model: 'embed', location: 'local' },
         }), { status: 200 })
       }
       return new Response(JSON.stringify([]), { status: 200 })
     })
     renderApp()
     expect(await screen.findByText('Create your first knowledge base')).toBeInTheDocument()
-    expect(screen.getByText('Everything stays on this computer')).toBeInTheDocument()
+    expect(screen.getByText('Documents and questions stay on this computer.')).toBeInTheDocument()
   })
   it('uploads every dropped PDF in one batch', async () => {
     const upload = { form: null as FormData | null }
@@ -38,7 +38,7 @@ describe('App', () => {
       if (url.endsWith('/api/health')) {
         return new Response(JSON.stringify({
           status: 'ok', database: { status: 'ok' }, vector_index: { status: 'ok' },
-          ollama: { status: 'ok' }, generator: { status: 'ok' }, embedding_model: { status: 'ok' },
+          generation: { status: 'ok', provider: 'ollama', model: 'test', location: 'local' }, embedding: { status: 'ok', provider: 'ollama', model: 'embed', location: 'local' },
         }), { status: 200 })
       }
       if (url.endsWith('/api/knowledge-bases')) {

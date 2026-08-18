@@ -6,7 +6,7 @@ import pymupdf
 import pytest
 
 from backend.app.errors import AppError
-from backend.app.services.pdf_processing import extract_chunks, inspect_pdf
+from backend.app.services.documents import extract_chunks, inspect_pdf
 
 
 def test_extraction_preserves_physical_pages(settings, tmp_path: Path, pdf_bytes: bytes) -> None:

@@ -9,14 +9,12 @@ from pathlib import Path
 import uvicorn
 from sqlalchemy import delete, select, update
 
-from backend.app.config import Settings
-from backend.app.database import Database
+from backend.app.config import Settings, load_settings
+from backend.app.database import Database, Document, DocumentStatus, IndexMetadata
 from backend.app.evaluation import evaluate, write_evaluation_debug, write_evaluation_report
-from backend.app.models import Document, DocumentStatus, IndexMetadata
-from backend.app.services.indexing import IndexCoordinator
-from backend.app.services.ingestion import IngestionManager
-from backend.app.services.ollama import OllamaClient
-from backend.app.services.vector_store import VectorStore
+from backend.app.services.ai import AIClient
+from backend.app.services.documents import IngestionManager
+from backend.app.services.vector_store import IndexCoordinator, VectorStore
 
 
 async def reindex(settings: Settings) -> None:
@@ -24,7 +22,7 @@ async def reindex(settings: Settings) -> None:
     database = Database(settings)
     database.create_schema()
     vectors = VectorStore(settings)
-    ollama = OllamaClient(settings)
+    ollama = AIClient(settings)
     coordinator = IndexCoordinator(settings, database, ollama, vectors)
     manager = IngestionManager(settings, database, ollama, vectors, coordinator)
     try:
@@ -90,7 +88,7 @@ def main() -> None:
         help="Write per-case retrieval and raw model traces as JSONL",
     )
     args = parser.parse_args()
-    settings = Settings()
+    settings = load_settings()
 
     if args.command == "serve":
         uvicorn.run(
@@ -103,8 +101,7 @@ def main() -> None:
     elif args.command == "reindex":
         asyncio.run(reindex(settings))
     elif args.command == "config":
-        payload = settings.model_dump(mode="json")
-        print(json.dumps(payload, indent=2))
+        print(json.dumps(settings.sanitized(), indent=2))
     elif args.command == "evaluate":
         debug_rows: list[dict] | None = [] if args.debug else None
         result = asyncio.run(

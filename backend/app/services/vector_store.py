@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qmodels
+from sqlalchemy import select
 
 from backend.app.config import Settings
+from backend.app.database import Database, IndexMetadata
+from backend.app.errors import AppError
+from backend.app.services.ai import AIClient
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,64 @@ class StoredEmbedding:
     page_number: int
     chunk_index: int
     text: str
+
+
+@dataclass(frozen=True)
+class IndexFingerprint:
+    model: str
+    digest: str
+    dimension: int
+    chunking_version: str
+
+
+class IndexCoordinator:
+    def __init__(self, settings: Settings, database: Database, ai: AIClient, vectors: VectorStore):
+        self.settings, self.database, self.ai, self.vectors = settings, database, ai, vectors
+        self._lock = asyncio.Lock()
+        self._cached: IndexFingerprint | None = None
+
+    async def current_fingerprint(self) -> IndexFingerprint:
+        identity = await self.ai.embedding_identity()
+        raw = "|".join((identity.provider, identity.endpoint, identity.model, identity.revision))
+        return IndexFingerprint(identity.model, hashlib.sha256(raw.encode()).hexdigest(), identity.dimension, self.settings.chunking_version)
+
+    async def ensure_compatible(self) -> IndexFingerprint:
+        async with self._lock:
+            if self._cached is not None:
+                return self._cached
+            fingerprint = await self.current_fingerprint()
+            with self.database.session_factory() as session:
+                metadata = session.scalar(select(IndexMetadata).limit(1))
+                actual = (fingerprint.model, fingerprint.digest, fingerprint.dimension, fingerprint.chunking_version)
+                if metadata is None:
+                    session.add(IndexMetadata(id=1, embedding_model=fingerprint.model, embedding_digest=fingerprint.digest, vector_dimension=fingerprint.dimension, chunking_version=fingerprint.chunking_version))
+                    session.commit()
+                elif (metadata.embedding_model, metadata.embedding_digest, metadata.vector_dimension, metadata.chunking_version) != actual:
+                    identity = await self.ai.embedding_identity()
+                    custom_legacy_chunking = any("RAG_CHUNK_" in warning for warning in self.settings.warnings)
+                    legacy_is_proven = (
+                        identity.provider == "ollama"
+                        and not custom_legacy_chunking
+                        and metadata.embedding_model == identity.model
+                        and metadata.embedding_digest == identity.revision
+                        and metadata.vector_dimension == identity.dimension
+                        and metadata.chunking_version == self.settings.app.chunking.version
+                        and self.settings.app.chunking.target_chars == 1500
+                        and self.settings.app.chunking.max_chars == 2200
+                        and self.settings.app.chunking.overlap_chars == 200
+                    )
+                    if legacy_is_proven:
+                        metadata.embedding_digest = fingerprint.digest
+                        metadata.chunking_version = fingerprint.chunking_version
+                        session.commit()
+                    else:
+                        raise AppError(409, "index_incompatible", "The embedding model or chunking configuration changed. Run 'rag-assistant reindex'.", {"indexed_model": metadata.embedding_model, "configured_model": fingerprint.model})
+            await self.vectors.ensure_collection(fingerprint.dimension)
+            self._cached = fingerprint
+            return fingerprint
+
+    def invalidate_cache(self) -> None:
+        self._cached = None
 
 
 class VectorStore:

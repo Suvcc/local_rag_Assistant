@@ -108,12 +108,14 @@ class EmbeddingVisualizationOut(BaseModel):
 class ComponentHealth(BaseModel):
     status: Literal["ok", "unavailable", "incompatible"]
     detail: str | None = None
+    provider: Literal["ollama", "openai_compatible"] | None = None
+    model: str | None = None
+    location: Literal["local", "external"] | None = None
 
 
 class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     database: ComponentHealth
     vector_index: ComponentHealth
-    ollama: ComponentHealth
-    generator: ComponentHealth
-    embedding_model: ComponentHealth
+    generation: ComponentHealth
+    embedding: ComponentHealth
