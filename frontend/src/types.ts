@@ -1,4 +1,4 @@
-export type DocumentStatus = 'queued' | 'processing' | 'ready' | 'failed' | 'deleting'
+export type DocumentStatus = 'unindexed' | 'queued' | 'processing' | 'ready' | 'failed' | 'deleting'
 
 export interface KnowledgeBase {
   id: string

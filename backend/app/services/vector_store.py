@@ -176,12 +176,20 @@ class VectorStore:
             for chunk in chunks
         ]
         async with self._lock:
-            await asyncio.to_thread(
-                self.client.upsert,
-                collection_name=self.collection_name,
-                points=points,
-                wait=True,
-            )
+            try:
+                await asyncio.to_thread(
+                    self.client.upsert,
+                    collection_name=self.collection_name,
+                    points=points,
+                    wait=True,
+                )
+            except ValueError as exc:
+                raise AppError(
+                    409,
+                    "index_incompatible",
+                    "Stored vector dimensions do not match the configured embedding model. "
+                    "Stop the application and run 'Reset Local RAG Vector Index.cmd'.",
+                ) from exc
 
     async def _delete_by_filter(self, key: str, value: str) -> None:
         if not await self.collection_exists():

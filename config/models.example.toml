@@ -1,13 +1,19 @@
 [generation]
-provider = "ollama"
-base_url = "http://127.0.0.1:11434"
-model = "qwen3.5:9b"
+provider = "openai_compatible"
+base_url = "https://api.openai.com/v1"
+model = "gpt-5.4-nano"
+#provider = "ollama"
+#base_url = "http://127.0.0.1:11434"
+#model = "ministral-rag:8b"
 structured_output = "json_schema"
 timeout_seconds = 120
 
 [embedding]
-provider = "ollama"
-base_url = "http://127.0.0.1:11434"
-model = "qwen3-embedding:0.6b"
+#provider = "ollama"
+#base_url = "http://127.0.0.1:11434"
+#model = "qwen3-embedding:8b"
+provider = "openai_compatible"
+base_url = "https://api.openai.com/v1"
+model = "text-embedding-3-small"
 revision = ""
 timeout_seconds = 120

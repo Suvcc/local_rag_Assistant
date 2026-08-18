@@ -38,7 +38,7 @@ class DocumentOut(BaseModel):
     sha256: str
     size_bytes: int
     page_count: int
-    status: Literal["queued", "processing", "ready", "failed", "deleting"]
+    status: Literal["unindexed", "queued", "processing", "ready", "failed", "deleting"]
     error_message: str | None
     created_at: datetime
     updated_at: datetime

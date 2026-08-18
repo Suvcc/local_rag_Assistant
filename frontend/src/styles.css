@@ -63,6 +63,8 @@ button:disabled { cursor: default; opacity: .52; }
 .top-actions button, .top-action-link, .page-controls button, .zoom-controls button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: #3b4841; background: white; font-size: 12px; font-weight: 600; }
 .top-action-link { text-decoration: none; }
 .top-actions button:hover, .top-action-link:hover, .page-controls button:hover:not(:disabled), .zoom-controls button:hover { background: var(--soft); }
+.top-actions .primary { border-color: var(--green); color: white; background: var(--green); }
+.top-actions .primary:hover:not(:disabled) { background: var(--green-hover); }
 .top-actions .danger-subtle { color: var(--danger); }
 .document-strip { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 38px; border-bottom: 1px solid var(--line); background: white; }
 .upload-dropzone { position: relative; border: 2px dashed transparent; transition: background .16s ease, border-color .16s ease; }
@@ -92,6 +94,7 @@ button:disabled { cursor: default; opacity: .52; }
 .document-name em { margin-top: 3px; color: var(--danger); font-size: 10px; font-style: normal; }
 .status { padding: 4px 8px; border-radius: 20px; color: #536059; background: #edf1ee; font-size: 10px; font-weight: 750; }
 .status.ready { color: var(--green); background: var(--mint); }
+.status.unindexed { color: #4a6075; background: #e9f0f6; }
 .status.failed { color: var(--danger); background: #faeceb; }
 .status.processing, .status.queued { color: var(--amber); background: #faf1df; }
 .icon-button.delete { color: #8d9691; font-size: 19px; }

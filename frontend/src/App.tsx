@@ -90,6 +90,10 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
   })
   const documents = documentsQuery.data ?? []
   const readyDocuments = documents.filter((document) => document.status === 'ready')
+  const unindexedDocuments = documents.filter((document) => document.status === 'unindexed')
+  const documentsAreProcessing = documents.some((document) =>
+    ['queued', 'processing'].includes(document.status),
+  )
 
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: 'smooth' })
@@ -127,6 +131,18 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
         queryClient.invalidateQueries({ queryKey: ['knowledge-bases'] }),
       ])
       if (fileInput.current) fileInput.current.value = ''
+    },
+    onError: (error: ApiError) => setUiError(error.message),
+  })
+
+  const indexDocuments = useMutation({
+    mutationFn: () => api.indexDocuments(selectedId!),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['documents', selectedId] }),
+        queryClient.invalidateQueries({ queryKey: ['knowledge-bases'] }),
+        queryClient.invalidateQueries({ queryKey: ['health'] }),
+      ])
     },
     onError: (error: ApiError) => setUiError(error.message),
   })
@@ -202,6 +218,19 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
     if (window.confirm(`Permanently delete “${document.original_name}”?`)) deleteDocument.mutate(document.id)
   }
 
+  function confirmIndexDocuments() {
+    if (!selected || !unindexedDocuments.length || indexDocuments.isPending) return
+    const externalWarning = healthQuery.data?.embedding.location === 'external'
+      ? ' Document chunks will be sent to the configured external embedding provider and API charges may apply.'
+      : ''
+    const count = unindexedDocuments.length
+    if (window.confirm(
+      `Index ${count} stored document${count === 1 ? '' : 's'} in “${selected.name}” using the current embedding provider?${externalWarning}`,
+    )) {
+      indexDocuments.mutate()
+    }
+  }
+
   function selectKnowledgeBase(id: string) {
     if (id === selectedId) return
     setSelectedId(id)
@@ -253,6 +282,11 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
             <header className="topbar">
               <div><span className="eyebrow">Knowledge base</span><h1>{selected.name}</h1></div>
               <div className="top-actions">
+                {unindexedDocuments.length > 0 && (
+                  <button className="primary" onClick={confirmIndexDocuments} disabled={indexDocuments.isPending}>
+                    {indexDocuments.isPending ? 'Starting…' : 'Index documents'}
+                  </button>
+                )}
                 <Link className="top-action-link" to={`/knowledge-bases/${selected.id}/visualization`}>Visualize embeddings</Link>
                 <button onClick={() => setTurns([])} disabled={!turns.length}>Clear chat</button>
                 <button className="danger-subtle" onClick={() => confirmDeleteKb(selected)}>Delete knowledge base</button>
@@ -297,8 +331,12 @@ function Workspace({ selectedId, setSelectedId, turns, setTurns }: WorkspaceProp
             {readyDocuments.length === 0 ? (
               <section className="empty-state upload-empty">
                 <div className="empty-icon">⇧</div>
-                <h2>{documents.some((doc) => ['queued', 'processing'].includes(doc.status)) ? 'Preparing your documents' : 'Upload technical PDFs'}</h2>
-                <p>{documents.some((doc) => ['queued', 'processing'].includes(doc.status)) ? 'Text is being extracted and indexed locally. This view updates automatically.' : 'Your documents are processed on this computer and never sent to a cloud service.'}</p>
+                <h2>{documentsAreProcessing ? 'Preparing your documents' : unindexedDocuments.length ? 'Documents need indexing' : 'Upload technical PDFs'}</h2>
+                <p>{documentsAreProcessing
+                  ? 'Text is being extracted and indexed. This view updates automatically.'
+                  : unindexedDocuments.length
+                    ? 'Use Index documents above to embed only this knowledge base with the current provider.'
+                    : providerDisclosure(healthQuery.data)}</p>
                 {!documents.length && <button className="primary" onClick={() => fileInput.current?.click()}>Choose PDFs</button>}
               </section>
             ) : (

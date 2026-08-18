@@ -15,10 +15,19 @@ class FakeCompletions:
         return SimpleNamespace(choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content='{"ok":true}'))])
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openai_compatible"])
 @pytest.mark.parametrize("mode, expected", [("json_schema", "json_schema"), ("json_object", "json_object"), ("prompt_only", None)])
-async def test_generation_structured_modes_are_explicit(mode: str, expected: str | None) -> None:
+async def test_generation_structured_modes_are_explicit(
+    provider: str, mode: str, expected: str | None
+) -> None:
     settings = load_settings()
-    generation = settings.models.generation.model_copy(update={"structured_output": mode})
+    generation = settings.models.generation.model_copy(
+        update={
+            "provider": provider,
+            "base_url": "http://127.0.0.1:11434" if provider == "ollama" else "https://api.openai.com/v1",
+            "structured_output": mode,
+        }
+    )
     settings = settings.model_copy(update={"models": settings.models.model_copy(update={"generation": generation})})
     completions = FakeCompletions()
     client = object.__new__(AIClient)
@@ -28,6 +37,14 @@ async def test_generation_structured_modes_are_explicit(mode: str, expected: str
     assert result == '{"ok":true}'
     response_format = completions.request.get("response_format")
     assert (response_format or {}).get("type") == expected
+    if provider == "openai_compatible":
+        assert completions.request["max_completion_tokens"] == settings.generation_max_tokens
+        assert "max_tokens" not in completions.request
+        if mode == "json_schema":
+            assert response_format["json_schema"]["strict"] is True
+    else:
+        assert completions.request["max_tokens"] == settings.generation_max_tokens
+        assert "max_completion_tokens" not in completions.request
     assert "extra_body" not in completions.request
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -54,6 +55,62 @@ async def reindex(settings: Settings) -> None:
         database.close()
 
 
+async def reset_index(settings: Settings) -> None:
+    """Remove stored vectors without embedding any documents."""
+    settings.prepare_directories()
+    database = Database(settings)
+    database.create_schema()
+    vectors = VectorStore(settings)
+    vectors_closed = False
+    try:
+        vector_path = settings.vector_path.resolve()
+        data_path = settings.data_dir.resolve()
+        try:
+            relative_vector_path = vector_path.relative_to(data_path)
+        except ValueError as exc:
+            raise RuntimeError("Vector storage must be inside the configured data directory") from exc
+        if relative_vector_path == Path("."):
+            raise RuntimeError("Refusing to remove the configured data directory")
+
+        # Qdrant Local may silently leave collection files behind on Windows when
+        # delete_collection runs while its SQLite handle is open. Close the client
+        # first, then remove only the dedicated vector-storage directory.
+        await vectors.close()
+        vectors_closed = True
+        for attempt in range(3):
+            try:
+                if vector_path.exists():
+                    await asyncio.to_thread(shutil.rmtree, vector_path)
+                break
+            except PermissionError:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.25)
+        if vector_path.exists():
+            raise RuntimeError(f"Vector storage could not be removed: {vector_path}")
+
+        with database.session_factory() as session:
+            session.execute(delete(IndexMetadata))
+            result = session.execute(
+                update(Document)
+                .where(Document.status != DocumentStatus.DELETING.value)
+                .values(
+                    status=DocumentStatus.UNINDEXED.value,
+                    error_message=None,
+                )
+            )
+            document_count = int(result.rowcount or 0)
+            session.commit()
+        print(
+            "Vector index reset successfully. "
+            f"{document_count} stored document(s) are now unindexed."
+        )
+    finally:
+        if not vectors_closed:
+            await vectors.close()
+        database.close()
+
+
 def debug_path_for(report_path: Path | None) -> Path:
     if report_path is not None:
         return report_path.with_suffix(".debug.jsonl")
@@ -67,6 +124,10 @@ def main() -> None:
     serve_parser.add_argument("--host", default=None)
     serve_parser.add_argument("--port", type=int, default=None)
     subparsers.add_parser("reindex", help="Rebuild all vectors with the configured embedding model")
+    subparsers.add_parser(
+        "reset-index",
+        help="Delete all vectors and leave stored documents available for selective indexing",
+    )
     subparsers.add_parser("config", help="Print resolved non-secret configuration")
     evaluate_parser = subparsers.add_parser("evaluate", help="Run retrieval and citation evaluation")
     evaluate_parser.add_argument("--dataset", type=Path, default=Path("eval/questions.jsonl"))
@@ -100,6 +161,8 @@ def main() -> None:
         )
     elif args.command == "reindex":
         asyncio.run(reindex(settings))
+    elif args.command == "reset-index":
+        asyncio.run(reset_index(settings))
     elif args.command == "config":
         print(json.dumps(settings.sanitized(), indent=2))
     elif args.command == "evaluate":

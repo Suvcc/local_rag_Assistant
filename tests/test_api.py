@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import time
 
 from fastapi.testclient import TestClient
 
+from backend.app.cli import reset_index
 from backend.app.main import create_app
 from tests.conftest import FakeOllama
 
@@ -12,6 +14,21 @@ class ChangedEmbeddingOllama(FakeOllama):
     async def embedding_identity(self):
         identity = await super().embedding_identity()
         return type(identity)(identity.provider, identity.endpoint, identity.model, "changed-embedding-digest", identity.dimension)
+
+
+class DifferentDimensionOllama(FakeOllama):
+    async def embedding_identity(self):
+        identity = await super().embedding_identity()
+        return type(identity)(
+            identity.provider,
+            identity.endpoint,
+            identity.model,
+            "four-dimension-embedding",
+            4,
+        )
+
+    async def embed(self, texts: list[str], model: str | None = None) -> list[list[float]]:
+        return [self._vector(text)[:4] for text in texts]
 
 
 def wait_for_ready(client: TestClient, knowledge_base_id: str) -> dict:
@@ -149,3 +166,56 @@ def test_changed_embedding_fingerprint_blocks_health_and_queries(
         )
         assert query.status_code == 409
         assert query.json()["code"] == "index_incompatible"
+
+        blocked_kb = client.post(
+            "/api/knowledge-bases", json={"name": "Blocked upload"}
+        ).json()
+        client.post(
+            f"/api/knowledge-bases/{blocked_kb['id']}/documents",
+            files=[("files", ("blocked.pdf", pdf_bytes, "application/pdf"))],
+        ).raise_for_status()
+        blocked_document = wait_for_ready(client, blocked_kb["id"])
+        assert blocked_document["status"] == "failed"
+        assert "embedding model or chunking" in blocked_document["error_message"].lower()
+
+
+def test_reset_index_allows_selective_knowledge_base_indexing(
+    settings,
+    pdf_bytes,
+) -> None:
+    first_app = create_app(settings, FakeOllama(settings))
+    with TestClient(first_app) as client:
+        old_kb = client.post("/api/knowledge-bases", json={"name": "Old books"}).json()
+        client.post(
+            f"/api/knowledge-bases/{old_kb['id']}/documents",
+            files=[("files", ("old.pdf", pdf_bytes, "application/pdf"))],
+        ).raise_for_status()
+        assert wait_for_ready(client, old_kb["id"])["status"] == "ready"
+
+    asyncio.run(reset_index(settings))
+
+    second_app = create_app(settings, DifferentDimensionOllama(settings))
+    with TestClient(second_app) as client:
+        old_documents = client.get(
+            f"/api/knowledge-bases/{old_kb['id']}/documents"
+        ).json()
+        assert [document["status"] for document in old_documents] == ["unindexed"]
+
+        new_kb = client.post("/api/knowledge-bases", json={"name": "New books"}).json()
+        client.post(
+            f"/api/knowledge-bases/{new_kb['id']}/documents",
+            files=[("files", ("new.pdf", pdf_bytes, "application/pdf"))],
+        ).raise_for_status()
+        assert wait_for_ready(client, new_kb["id"])["status"] == "ready"
+
+        old_documents = client.get(
+            f"/api/knowledge-bases/{old_kb['id']}/documents"
+        ).json()
+        assert [document["status"] for document in old_documents] == ["unindexed"]
+
+        queued = client.post(f"/api/knowledge-bases/{old_kb['id']}/index")
+        assert queued.status_code == 202
+        assert [document["status"] for document in queued.json()["documents"]] == [
+            "queued"
+        ]
+        assert wait_for_ready(client, old_kb["id"])["status"] == "ready"

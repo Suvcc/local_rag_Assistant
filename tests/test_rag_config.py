@@ -51,7 +51,23 @@ def test_rejects_invalid_and_unknown_values(tmp_path: Path, name: str, old: str,
 def test_requires_https_for_external_endpoints(tmp_path: Path) -> None:
     root = config_copy(tmp_path)
     source = root / "models.example.toml"
-    source.write_text(source.read_text(encoding="utf-8").replace("provider = \"ollama\"", "provider = \"openai_compatible\"", 1).replace("http://127.0.0.1:11434", "http://models.example/v1", 1), encoding="utf-8")
+    source.write_text(
+        """[generation]
+provider = "openai_compatible"
+base_url = "http://models.example/v1"
+model = "test-chat"
+structured_output = "json_schema"
+timeout_seconds = 120
+
+[embedding]
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"
+model = "test-embedding"
+revision = ""
+timeout_seconds = 120
+""",
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError):
         load_settings(root)
 

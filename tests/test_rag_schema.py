@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.app.services.rag import GENERATED_ANSWER_ADAPTER, RagService
+from backend.app.services.rag import ANSWER_SCHEMA, GENERATED_ANSWER_ADAPTER, RagService
 from backend.app.services.vector_store import SearchResult
 
 
@@ -26,6 +26,16 @@ def test_answer_schema_accepts_a_grounded_answer() -> None:
     )
 
     assert answer.mode == "grounded"
+
+
+def test_answer_json_schema_is_openai_structured_output_compatible() -> None:
+    assert ANSWER_SCHEMA["type"] == "object"
+    assert "oneOf" not in ANSWER_SCHEMA
+    assert "anyOf" not in ANSWER_SCHEMA
+    assert ANSWER_SCHEMA["additionalProperties"] is False
+    assert set(ANSWER_SCHEMA["required"]) == {"mode", "grounded_blocks", "general_knowledge"}
+    assert ANSWER_SCHEMA["$defs"]["GeneratedBlock"]["additionalProperties"] is False
+    assert set(ANSWER_SCHEMA["$defs"]["GeneratedBlock"]["required"]) == {"text", "source_ids"}
 
 
 class StubOllama:

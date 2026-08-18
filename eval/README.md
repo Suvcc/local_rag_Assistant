@@ -73,4 +73,4 @@ The resulting `.debug.jsonl` file records per-case retrieval results, source chu
 
 The report shows the configured relevance threshold and a recommended threshold calculated from the selected dataset. Validate a threshold on representative held-out questions before using it operationally.
 
-For detailed setup and troubleshooting, see [`../docs/USER_GUIDE.md`](../docs/USER_GUIDE.md#10-evaluation).
+For detailed setup and troubleshooting, see [`../docs/USER_GUIDE.md`](../docs/USER_GUIDE.md#11-evaluation).

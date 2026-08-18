@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,6 +10,8 @@ from openai import APIStatusError, AsyncOpenAI
 
 from backend.app.config import Settings
 from backend.app.errors import AppError
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -154,12 +157,17 @@ class AIClient:
             "model": model or config.model,
             "messages": messages,
             "temperature": self.settings.generation_temperature,
-            "max_tokens": max_tokens or self.settings.generation_max_tokens,
         }
+        output_limit = max_tokens or self.settings.generation_max_tokens
+        if config.provider == "openai_compatible":
+            request["max_completion_tokens"] = output_limit
+        else:
+            request["max_tokens"] = output_limit
         if output_schema is not None and config.structured_output == "json_schema":
-            request["response_format"] = {
-                "type": "json_schema", "json_schema": {"name": "rag_answer", "schema": output_schema}
-            }
+            json_schema: dict[str, Any] = {"name": "rag_answer", "schema": output_schema}
+            if config.provider == "openai_compatible":
+                json_schema["strict"] = True
+            request["response_format"] = {"type": "json_schema", "json_schema": json_schema}
         elif output_schema is not None and config.structured_output == "json_object":
             request["response_format"] = {"type": "json_object"}
         try:
@@ -170,7 +178,16 @@ class AIClient:
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("empty generation response")
             return content.strip()
-        except (httpx.HTTPError, APIStatusError, ValueError, json.JSONDecodeError) as exc:
+        except APIStatusError as exc:
+            error = getattr(exc, "body", None)
+            logger.error(
+                "generation_provider_rejected_request status=%s error=%s",
+                exc.status_code,
+                error if isinstance(error, dict) else str(exc),
+            )
+            raise AppError(503, "generation_failed", "Answer generation failed") from exc
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+            logger.exception("generation_failed")
             raise AppError(503, "generation_failed", "Answer generation failed") from exc
 
     async def chat(self, messages: list[dict[str, str]], **options) -> str:

@@ -41,6 +41,7 @@ class Base(DeclarativeBase):
 
 
 class DocumentStatus(StrEnum):
+    UNINDEXED = "unindexed"
     QUEUED = "queued"
     PROCESSING = "processing"
     READY = "ready"

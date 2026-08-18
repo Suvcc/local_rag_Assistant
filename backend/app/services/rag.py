@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import func, select
 
 from backend.app.config import Settings
@@ -15,32 +15,41 @@ from backend.app.services.vector_store import IndexCoordinator, SearchResult, Ve
 
 
 class GeneratedBlock(BaseModel):
-    text: str = Field(min_length=1)
-    source_ids: list[str] = Field(default_factory=list)
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    source_ids: list[str]
+
+    @model_validator(mode="after")
+    def validate_content(self) -> GeneratedBlock:
+        if not self.text.strip():
+            raise ValueError("Grounded block text cannot be empty")
+        if not self.source_ids:
+            raise ValueError("Grounded block must contain at least one source ID")
+        return self
 
 
-class GroundedAnswer(BaseModel):
-    mode: Literal["grounded"]
-    grounded_blocks: list[GeneratedBlock] = Field(min_length=1)
-    general_knowledge: None = None
+class GeneratedAnswer(BaseModel):
+    """OpenAI-compatible root object with mode-specific rules enforced locally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["grounded", "mixed", "general"]
+    grounded_blocks: list[GeneratedBlock]
+    general_knowledge: str | None
+
+    @model_validator(mode="after")
+    def validate_mode(self) -> GeneratedAnswer:
+        has_general_knowledge = bool(self.general_knowledge and self.general_knowledge.strip())
+        if self.mode == "grounded" and (not self.grounded_blocks or self.general_knowledge is not None):
+            raise ValueError("Grounded response has invalid sections")
+        if self.mode == "mixed" and (not self.grounded_blocks or not has_general_knowledge):
+            raise ValueError("Mixed response must include grounded blocks and general knowledge")
+        if self.mode == "general" and (self.grounded_blocks or not has_general_knowledge):
+            raise ValueError("General response must contain only general knowledge")
+        return self
 
 
-class MixedAnswer(BaseModel):
-    mode: Literal["mixed"]
-    grounded_blocks: list[GeneratedBlock] = Field(min_length=1)
-    general_knowledge: str = Field(min_length=1)
-
-
-class GeneralAnswer(BaseModel):
-    mode: Literal["general"]
-    grounded_blocks: list[GeneratedBlock] = Field(default_factory=list, max_length=0)
-    general_knowledge: str = Field(min_length=1)
-
-
-GeneratedAnswer = Annotated[
-    GroundedAnswer | MixedAnswer | GeneralAnswer,
-    Field(discriminator="mode"),
-]
 GENERATED_ANSWER_ADAPTER = TypeAdapter(GeneratedAnswer)
 ANSWER_SCHEMA: dict[str, Any] = GENERATED_ANSWER_ADAPTER.json_schema()
 

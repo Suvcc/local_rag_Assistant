@@ -48,6 +48,10 @@ export const api = {
     request<void>(`/api/knowledge-bases/${id}`, { method: 'DELETE' }),
   documents: (knowledgeBaseId: string) =>
     request<RagDocument[]>(`/api/knowledge-bases/${knowledgeBaseId}/documents`),
+  indexDocuments: (knowledgeBaseId: string) =>
+    request<{ documents: RagDocument[] }>(`/api/knowledge-bases/${knowledgeBaseId}/index`, {
+      method: 'POST',
+    }),
   embeddingVisualization: (knowledgeBaseId: string) =>
     request<EmbeddingVisualization>(
       `/api/knowledge-bases/${knowledgeBaseId}/embedding-visualization`,

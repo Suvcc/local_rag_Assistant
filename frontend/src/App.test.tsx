@@ -66,6 +66,49 @@ describe('App', () => {
     expect(upload.form?.getAll('files')).toHaveLength(2)
   })
 
+  it('selectively indexes unindexed documents in the current knowledge base', async () => {
+    let documentStatus: 'unindexed' | 'queued' = 'unindexed'
+    let indexRequests = 0
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/health')) {
+        return new Response(JSON.stringify({
+          status: 'ok', database: { status: 'ok' }, vector_index: { status: 'ok' },
+          generation: { status: 'ok', provider: 'openai_compatible', model: 'chat', location: 'external' },
+          embedding: { status: 'ok', provider: 'openai_compatible', model: 'embed', location: 'external' },
+        }), { status: 200 })
+      }
+      if (url.endsWith('/api/knowledge-bases')) {
+        return new Response(JSON.stringify([{
+          id: 'old-books', name: 'Old books', created_at: '', updated_at: '', document_count: 1, ready_document_count: 0,
+        }]), { status: 200 })
+      }
+      if (url.endsWith('/api/knowledge-bases/old-books/index') && init?.method === 'POST') {
+        indexRequests += 1
+        documentStatus = 'queued'
+        return new Response(JSON.stringify({ documents: [] }), { status: 202 })
+      }
+      if (url.endsWith('/api/knowledge-bases/old-books/documents')) {
+        return new Response(JSON.stringify([{
+          id: 'old-document', knowledge_base_id: 'old-books', original_name: 'old.pdf', sha256: 'abc',
+          size_bytes: 1024, page_count: 10, status: documentStatus, error_message: null,
+          created_at: '', updated_at: '',
+        }]), { status: 200 })
+      }
+      return new Response(JSON.stringify([]), { status: 200 })
+    })
+
+    renderApp()
+    const button = await screen.findByRole('button', { name: 'Index documents' })
+    fireEvent.click(button)
+
+    await waitFor(() => expect(indexRequests).toBe(1))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('API charges may apply'))
+    expect(await screen.findByText('Queued')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Index documents' })).not.toBeInTheDocument()
+  })
+
   it('supports embedding-map hover, selection, filtering, recompute, and cited-page links', async () => {
     let visualizationRequests = 0
     const visualization = {

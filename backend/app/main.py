@@ -233,6 +233,21 @@ def create_app(settings: Settings | None = None, ai: AIClient | None = None) -> 
         ).all()
         return [_document_out(document) for document in documents]
 
+    @app.post(
+        "/api/knowledge-bases/{knowledge_base_id}/index",
+        response_model=UploadResponse,
+        status_code=202,
+    )
+    async def index_knowledge_base_documents(
+        knowledge_base_id: str,
+        request: Request,
+    ) -> UploadResponse:
+        with database.session_factory() as session:
+            if session.get(KnowledgeBase, knowledge_base_id) is None:
+                raise AppError(404, "knowledge_base_not_found", "Knowledge base not found")
+        documents = request.app.state.ingestion.enqueue_unindexed(knowledge_base_id)
+        return UploadResponse(documents=[_document_out(document) for document in documents])
+
     @app.get(
         "/api/knowledge-bases/{knowledge_base_id}/embedding-visualization",
         response_model=EmbeddingVisualizationOut,

@@ -184,6 +184,24 @@ class IngestionManager:
     def enqueue(self, document_id: str) -> None:
         self.queue.put_nowait(document_id)
 
+    def enqueue_unindexed(self, knowledge_base_id: str) -> list[Document]:
+        with self.database.session_factory() as session:
+            documents = list(
+                session.scalars(
+                    select(Document).where(
+                        Document.knowledge_base_id == knowledge_base_id,
+                        Document.status == DocumentStatus.UNINDEXED.value,
+                    )
+                ).all()
+            )
+            for document in documents:
+                document.status = DocumentStatus.QUEUED.value
+                document.error_message = None
+            session.commit()
+        for document in documents:
+            self.enqueue(document.id)
+        return documents
+
     async def wait_until_idle(self) -> None:
         await self.queue.join()
 
@@ -202,26 +220,31 @@ class IngestionManager:
                     document_id,
                     exc.code,
                 )
-                await self.vectors.delete_document(document_id)
-                with self.database.session_factory() as session:
-                    document = session.get(Document, document_id)
-                    if document is not None and document.status != DocumentStatus.DELETING.value:
-                        document.status = DocumentStatus.FAILED.value
-                        document.error_message = exc.message
-                        session.commit()
+                self._mark_failed(document_id, exc.message)
+                if exc.code != "index_incompatible":
+                    await self._cleanup_failed_vectors(document_id)
             except Exception:
                 logger.exception("ingestion_failed_unexpected document_id=%s", document_id)
-                await self.vectors.delete_document(document_id)
-                with self.database.session_factory() as session:
-                    document = session.get(Document, document_id)
-                    if document is not None and document.status != DocumentStatus.DELETING.value:
-                        document.status = DocumentStatus.FAILED.value
-                        document.error_message = "Unexpected indexing failure"
-                        session.commit()
+                self._mark_failed(document_id, "Unexpected indexing failure")
+                await self._cleanup_failed_vectors(document_id)
             finally:
                 event.set()
                 self._active_events.pop(document_id, None)
                 self.queue.task_done()
+
+    def _mark_failed(self, document_id: str, message: str) -> None:
+        with self.database.session_factory() as session:
+            document = session.get(Document, document_id)
+            if document is not None and document.status != DocumentStatus.DELETING.value:
+                document.status = DocumentStatus.FAILED.value
+                document.error_message = message
+                session.commit()
+
+    async def _cleanup_failed_vectors(self, document_id: str) -> None:
+        try:
+            await self.vectors.delete_document(document_id)
+        except Exception:
+            logger.exception("ingestion_cleanup_failed document_id=%s", document_id)
 
     def _check_cancelled(self, document_id: str) -> None:
         if document_id in self._cancelled:
